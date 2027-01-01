@@ -6,7 +6,7 @@ use accounting_application::{
     context::AuthenticatedContext,
     ports::{
         AccountingReadRepository, AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer,
-        JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError,
+        JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError, IdempotencyClaim, IdempotencyError,
     },
 };
 use accounting_domain::{
@@ -260,6 +260,63 @@ impl PgPostingTransaction {
 
 #[async_trait]
 impl JournalPostingTransaction for PgPostingTransaction {
+    async fn claim_idempotency(&mut self, operation_key: &str, idempotency_key: &str, request_hash: &[u8; 32]) -> Result<IdempotencyClaim, IdempotencyError> {
+        let tenant = self.tenant_id;
+        let actor = self.actor_id;
+        let inserted = sqlx::query(
+            "INSERT INTO command_idempotency (tenant_id, actor_user_id, operation_key, idempotency_key, request_hash) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, actor_user_id, operation_key, idempotency_key) DO NOTHING"
+        ).bind(tenant).bind(actor).bind(operation_key).bind(idempotency_key).bind(request_hash.as_slice())
+            .execute(&mut **self.tx().map_err(IdempotencyError::Repository)?).await
+            .map_err(|error| IdempotencyError::Repository(repository_error("database_error", error)))?;
+        if inserted.rows_affected() == 1 { return Ok(IdempotencyClaim::Acquired); }
+
+        let row = sqlx::query(
+            "SELECT request_hash, response_status, response_body, (completed_at IS NOT NULL) AS is_completed \
+             FROM command_idempotency WHERE tenant_id = $1 AND actor_user_id = $2 \
+             AND operation_key = $3 AND idempotency_key = $4 FOR UPDATE"
+        ).bind(tenant).bind(actor).bind(operation_key).bind(idempotency_key)
+            .fetch_optional(&mut **self.tx().map_err(IdempotencyError::Repository)?).await
+            .map_err(|error| IdempotencyError::Repository(repository_error("database_error", error)))?
+            .ok_or_else(|| IdempotencyError::Repository(RepositoryError::new("idempotency_record_missing", "conflicting idempotency row was not visible in tenant scope")))?;
+
+        let stored_hash: Vec<u8> = row.try_get("request_hash")
+            .map_err(|error| IdempotencyError::Repository(repository_error("database_error", error)))?;
+        if stored_hash.as_slice() != request_hash {
+            return Err(IdempotencyError::KeyConflict);
+        }
+        let completed: bool = row.try_get("is_completed")
+            .map_err(|error| IdempotencyError::Repository(repository_error("database_error", error)))?;
+        if !completed { return Err(IdempotencyError::InProgress); }
+        let status: Option<i32> = row.try_get("response_status")
+            .map_err(|error| IdempotencyError::Repository(repository_error("database_error", error)))?;
+        let body: Option<serde_json::Value> = row.try_get("response_body")
+            .map_err(|error| IdempotencyError::Repository(repository_error("database_error", error)))?;
+        if status != Some(200) {
+            return Err(IdempotencyError::Repository(RepositoryError::new("idempotency_response_invalid", "completed posting response has an unexpected status")));
+        }
+        let body = body.ok_or_else(|| IdempotencyError::Repository(RepositoryError::new("idempotency_response_missing", "completed posting response body is missing")))?;
+        let result = serde_json::from_value(body)
+            .map_err(|error| IdempotencyError::Repository(repository_error("idempotency_response_invalid", error)))?;
+        Ok(IdempotencyClaim::Replay(result))
+    }
+
+    async fn complete_idempotency(&mut self, operation_key: &str, idempotency_key: &str, request_hash: &[u8; 32], result: &accounting_application::dto::JournalPostingResultDto) -> Result<(), RepositoryError> {
+        let body = serde_json::to_value(result).map_err(|error| repository_error("idempotency_response_encode_failed", error))?;
+        let tenant = self.tenant_id;
+        let actor = self.actor_id;
+        let updated = database(sqlx::query(
+            "UPDATE command_idempotency SET response_status = 200, response_body = $6, completed_at = now() \
+             WHERE tenant_id = $1 AND actor_user_id = $2 AND operation_key = $3 AND idempotency_key = $4 \
+             AND request_hash = $5 AND completed_at IS NULL"
+        ).bind(tenant).bind(actor).bind(operation_key).bind(idempotency_key).bind(request_hash.as_slice()).bind(body)
+            .execute(&mut **self.tx()?).await)?;
+        if updated.rows_affected() != 1 {
+            return Err(repository_error("idempotency_completion_conflict", "idempotency claim was missing or already completed"));
+        }
+        Ok(())
+    }
+
     async fn authorize_posting(&mut self, actor_id: &str, _journal_id: &str) -> Result<(), AuthorizationError> {
         let actor = parse_uuid(actor_id, "actor_id")
             .map_err(|_| AuthorizationError::new("invalid_context", "actor context is invalid"))?;
