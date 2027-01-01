@@ -2,6 +2,8 @@
 
 Last updated: 2027-01-01
 
+> Offline architecture update: the former draft-only restriction is superseded by ADR-0007. Full offline local commits and multi-device synchronization are now accepted product requirements; implementation remains pending.
+
 | Area | Status | Notes |
 |---|---|---|
 | Source review: journal primitives and integrity tests | Completed | Hesab2 accounting primitives and accounting integrity tests reviewed |
@@ -34,9 +36,9 @@ Last updated: 2027-01-01
 5. The current party-attribution report reuses the GL journal population. It does not independently compare against invoices, receipts, payments or a separately persisted subsidiary ledger.
 6. Multi-currency journals and exchange-rate valuation remain out of scope.
 7. No runtime demo/sample business data is permitted. Synthetic values are allowed only in isolated automated tests.
-8. The operating model is multi-user/multi-device with a central authoritative PostgreSQL ledger and offline draft capture.
+8. The operating model is local-first, multi-user/multi-device: durable offline local commits on enrolled devices, with central PostgreSQL synchronization and acceptance (ADR-0007).
 9. Axum + Tokio + SQLx are the selected Rust API/runtime/database integration technologies. Authentication provider and hosting remain undecided.
-10. The API currently exposes only liveness and a permission-protected trial-balance read. No production OIDC verifier, listener/bootstrap, browser BFF, readiness route or write endpoint exists.
+10. The API currently exposes liveness, readiness through the server composition root and a permission-protected trial-balance read. Generic OIDC JWT/JWKS verification and server runtime bootstrap exist; provider configuration, browser BFF/CSRF and sync/write endpoints remain open.
 
 ## Application async contract migration
 
@@ -89,3 +91,15 @@ Last updated: 2027-01-01
 - `GET /health/live` and DB-backed `GET /health/ready` are available; Ctrl+C/SIGTERM trigger graceful shutdown.
 - Startup configuration is environment-based; migrations remain separate and no sample or seed data is created.
 - Full CI passed on head `2ff8f6d573a773fd906e13f044a6973860dd188b` in run [#53091298952](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53091298952): fmt, workspace tests, Clippy, PostgreSQL migration, restricted runtime-role checks and SQLx integration tests.
+
+
+## Offline-first architecture decision (ADR-0007)
+
+- Replaced draft-only offline capture with a local-first operating model: enrolled devices must be able to read cached authorized data, validate and durably commit journals, and calculate local reports without network access.
+- A local journal commit and central server acceptance are separate states. Local journal revision and immutable outbox operation must be committed atomically in the local database.
+- SQLite is the preferred durable local-store candidate; IndexedDB may support a PWA but is not yet accepted as the sole durable store for accounting data because of browser quota/eviction and recovery constraints.
+- The recommended durable client direction is Tauri + replaceable web UI + shared Rust core + SQLite; final platform choice and SQLite encryption/recovery still require validation.
+- Sync uses globally unique operation IDs, device-scoped sequence numbers, idempotent push, cursor-based pull and explicit conflict/rejection states. Journals must never use last-write-wins.
+- Server revalidates global constraints and current permissions. Offline work cannot observe remote revocation or period closure until reconnect; conflicting local records are preserved, never silently discarded.
+- Device-bound, tenant-scoped, permission-scoped and time-bounded offline authorization grants, device enrollment, local encryption/key recovery, sync endpoints and crash/multi-device tests remain unimplemented.
+- Detailed protocol and acceptance criteria: [offline-first accounting and synchronization](../architecture/offline-first-accounting-and-sync.md).
