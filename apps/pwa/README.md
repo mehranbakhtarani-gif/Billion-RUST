@@ -67,7 +67,7 @@ runtime.lock();
 runtime.dispose(); // locks, broadcasts lock, terminates KDF worker, closes IDB
 ```
 
-The runtime exposes the local store and a least-privilege session lease view. It keeps key activation and lock coordination inside the composition root. The opaque channel scope must be stable across tabs for the same workspace and different across unrelated workspaces; it is not an authentication or authorization boundary.
+The runtime exposes the local store and a least-privilege session lease view. It keeps key activation and lock coordination inside the composition root. A received cross-tab lock also invalidates pending lifecycle operations, including an enrollment waiting on IndexedDB persistence. The opaque channel scope must be stable across tabs for the same workspace and different across unrelated workspaces; it is not an authentication or authorization boundary.
 
 This is the composition root for the encrypted local-store/key subsystem only. It does not implement a React app shell, login/identity provider, server session, tenant selector, navigation, Service Worker, online sync, or production logout flow. The host application must call `runtime.lock()` before changing authenticated identity or active tenant, then dispose/recreate the runtime for the new context. The envelope is retained on ordinary logout/lock so the workspace can be unlocked again; account/device revocation and secure deletion require separate workflows.
 
