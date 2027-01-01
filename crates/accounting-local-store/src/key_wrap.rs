@@ -141,5 +141,50 @@ mod tests {
             unwrap_workspace_key("123456", "tenant-b", "device-a", &wrapped),
             Err(KeyWrapError::InvalidEnvelope)
         ));
+        assert!(matches!(
+            unwrap_workspace_key("123456", "tenant-a", "device-b", &wrapped),
+            Err(KeyWrapError::InvalidEnvelope)
+        ));
+    }
+
+    #[test]
+    fn wrapped_key_rejects_tampered_authenticated_fields_and_malformed_lengths() {
+        let dek = WorkspaceDek::from_bytes([27; 32]);
+        let original = wrap_workspace_key("stronger-passphrase", "tenant-a", "device-a", &dek).unwrap();
+
+        let mut tampered_ciphertext = original.clone();
+        tampered_ciphertext.ciphertext[0] ^= 0x80;
+        assert_eq!(
+            unwrap_workspace_key("stronger-passphrase", "tenant-a", "device-a", &tampered_ciphertext).err(),
+            Some(KeyWrapError::AuthenticationFailed)
+        );
+
+        let mut tampered_salt = original.clone();
+        tampered_salt.salt[0] ^= 0x01;
+        assert_eq!(
+            unwrap_workspace_key("stronger-passphrase", "tenant-a", "device-a", &tampered_salt).err(),
+            Some(KeyWrapError::AuthenticationFailed)
+        );
+
+        let mut tampered_nonce = original.clone();
+        tampered_nonce.nonce[0] ^= 0x01;
+        assert_eq!(
+            unwrap_workspace_key("stronger-passphrase", "tenant-a", "device-a", &tampered_nonce).err(),
+            Some(KeyWrapError::AuthenticationFailed)
+        );
+
+        let mut tampered_fingerprint = original.clone();
+        tampered_fingerprint.fingerprint[0] ^= 0x01;
+        assert_eq!(
+            unwrap_workspace_key("stronger-passphrase", "tenant-a", "device-a", &tampered_fingerprint).err(),
+            Some(KeyWrapError::FingerprintMismatch)
+        );
+
+        let mut truncated = original;
+        truncated.ciphertext.pop();
+        assert_eq!(
+            unwrap_workspace_key("stronger-passphrase", "tenant-a", "device-a", &truncated).err(),
+            Some(KeyWrapError::InvalidEnvelope)
+        );
     }
 }
