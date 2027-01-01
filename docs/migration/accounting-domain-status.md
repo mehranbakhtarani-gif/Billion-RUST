@@ -15,7 +15,7 @@ Last updated: 2027-01-01
 | Control-account party attribution report | Implemented; CI passed | AR/AP journal-line attribution by party ID; identifies unassigned and unknown IDs; not an independent invoice/payment subledger |
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
-| Application layer / use cases | Not started | Next architecture implementation slice |
+| Application layer / use cases | Initial read slice implemented; CI validation pending | Trial balance, GL-derived financial statements and GL party attribution; typed DTOs and read ports. Write commands and transaction boundary remain future work |
 | Infrastructure / persistence / API | Not started | Ports and adapters required before production integration |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
@@ -29,3 +29,10 @@ Last updated: 2027-01-01
 5. The current party-attribution report reuses the GL journal population. It does not independently compare against invoices, receipts, payments or a separately persisted subsidiary ledger; that capability must be designed separately if the business requires it.
 6. Multi-currency journals and exchange-rate valuation remain out of scope.
 7. No runtime demo/sample business data is permitted. Synthetic values are allowed only in isolated automated tests.
+
+## Application read-use-case boundary
+
+- `AccountingQueries::trial_balance` orchestrates the canonical trial-balance domain service and returns application-owned DTOs.
+- `AccountingQueries::financial_statements` orchestrates GL-derived balance sheet, P&L and cash/bank movement reporting using explicit mapping configuration. The current request uses the same trial-balance snapshot for balance sheet and P&L; pre-closing P&L selection is not yet exposed.
+- `AccountingQueries::party_attribution` loads the authoritative party-ID catalogue through a separate read port and returns attribution/source-line DTOs. Its result must not be described as independent invoice/payment reconciliation; it classifies the same GL journal population.
+- No database adapter, API, UI, runtime seed, or sample business record has been introduced.
