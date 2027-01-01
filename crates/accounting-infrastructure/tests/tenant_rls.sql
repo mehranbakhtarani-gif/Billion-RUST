@@ -77,7 +77,9 @@ INSERT INTO accounts
     (tenant_id, id, code, title, level, account_group, normal_side)
 VALUES
     ('00000000-0000-0000-0000-0000000000a1',
-     '00000000-0000-0000-0000-0000000000e5', '100', 'CI bank account', 'general', 'asset', 'debit');
+     '00000000-0000-0000-0000-0000000000e5', '1', 'CI asset group', 'group', 'asset', 'debit'),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000e6', '4', 'CI revenue group', 'group', 'revenue', 'credit');
 
 INSERT INTO journal_entries
     (tenant_id, id, fiscal_year, document_number, jalali_date, status,
@@ -127,3 +129,43 @@ BEGIN
     END;
 END;
 $$;
+
+
+-- Isolated posting fixtures for the SQLx adapter integration test.
+INSERT INTO tenant_roles (tenant_id, id, role_key, display_name)
+VALUES ('00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000d7', 'ci-posting', 'CI posting role');
+INSERT INTO tenant_role_permissions (tenant_id, role_id, permission_key)
+VALUES ('00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000d7', 'journal.post');
+INSERT INTO tenant_memberships (tenant_id, user_id, role_id, status, joined_at)
+VALUES ('00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000d4',
+        '00000000-0000-0000-0000-0000000000d7', 'active', now());
+
+INSERT INTO journal_entries
+    (tenant_id, id, fiscal_year, document_number, jalali_date, status,
+     currency, amount_scale, created_by)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f7', 1404, 'CI-DRAFT-POST', 14040911,
+     'draft', 'IRR', 0, '00000000-0000-0000-0000-0000000000d4'),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f8', 1404, 'CI-DRAFT-ROLLBACK', 14040912,
+     'draft', 'IRR', 0, '00000000-0000-0000-0000-0000000000d4');
+
+INSERT INTO journal_lines
+    (tenant_id, journal_id, line_number, account_id, debit_minor_units, credit_minor_units)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f7', 1,
+     '00000000-0000-0000-0000-0000000000e5', 100, 0),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f7', 2,
+     '00000000-0000-0000-0000-0000000000e6', 0, 100),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f8', 1,
+     '00000000-0000-0000-0000-0000000000e5', 100, 0),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f8', 2,
+     '00000000-0000-0000-0000-0000000000e6', 0, 90);
