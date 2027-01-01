@@ -1,0 +1,334 @@
+//! PostgreSQL adapters for the application-owned accounting ports.
+//! All operations establish transaction-local tenant scope before touching tenant data.
+use std::str::FromStr;
+
+use accounting_application::{
+    context::AuthenticatedContext,
+    ports::{
+        AccountingReadRepository, AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer,
+        JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError,
+    },
+};
+use accounting_domain::{
+    account::{Account, AccountGroup, AccountLevel, AccountNormalSide, ChartOfAccounts},
+    date::{FiscalPeriod, JalaliDate},
+    journal::{JournalEntry, JournalLine, JournalStatus},
+    ledger::LedgerEntryKind,
+    money::{Currency, Money},
+};
+use async_trait::async_trait;
+use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub struct PgAccountingStore {
+    pool: PgPool,
+}
+
+impl PgAccountingStore {
+    pub fn new(pool: PgPool) -> Self { Self { pool } }
+    pub fn pool(&self) -> &PgPool { &self.pool }
+}
+
+fn repository_error(code: &str, message: impl ToString) -> RepositoryError {
+    RepositoryError::new(code, message.to_string())
+}
+fn database<T>(value: Result<T, sqlx::Error>) -> Result<T, RepositoryError> {
+    value.map_err(|error| repository_error("database_error", error))
+}
+fn parse_uuid(value: &str, field: &str) -> Result<Uuid, RepositoryError> {
+    Uuid::parse_str(value).map_err(|_| repository_error("invalid_identifier", format!("{field} must be a UUID")))
+}
+fn date_from_key(value: i32) -> Result<JalaliDate, RepositoryError> {
+    if value <= 0 { return Err(repository_error("invalid_date", "Jalali date key is not positive")); }
+    JalaliDate::new((value / 10_000) as u16, ((value / 100) % 100) as u8, (value % 100) as u8)
+        .map_err(|error| repository_error("invalid_date", error))
+}
+fn date_key(value: JalaliDate) -> i32 {
+    i32::from(value.year) * 10_000 + i32::from(value.month) * 100 + i32::from(value.day)
+}
+fn map_account_enum(value: &str, field: &str) -> Result<(), RepositoryError> {
+    let valid = match field {
+        "level" => matches!(value, "group" | "general" | "subsidiary" | "detail"),
+        "account_group" => matches!(value, "asset" | "liability" | "equity" | "revenue" | "expense"),
+        "normal_side" => matches!(value, "debit" | "credit"),
+        _ => false,
+    };
+    if valid { Ok(()) } else { Err(repository_error("invalid_account_data", format!("unknown {field}: {value}"))) }
+}
+fn account_from_row(row: &PgRow) -> Result<Account, RepositoryError> {
+    let code: String = database(row.try_get("code"))?;
+    let title: String = database(row.try_get("title"))?;
+    let level: String = database(row.try_get("level"))?;
+    let parent_code: Option<String> = database(row.try_get("parent_code"))?;
+    let group: String = database(row.try_get("account_group"))?;
+    let normal_side: String = database(row.try_get("normal_side"))?;
+    let requires_party: bool = database(row.try_get("requires_party"))?;
+    let active: bool = database(row.try_get("is_active"))?;
+    map_account_enum(&level, "level")?;
+    map_account_enum(&group, "account_group")?;
+    map_account_enum(&normal_side, "normal_side")?;
+    Ok(Account {
+        code, title,
+        level: match level.as_str() { "group" => AccountLevel::Group, "general" => AccountLevel::General, "subsidiary" => AccountLevel::Subsidiary, _ => AccountLevel::Detail },
+        parent_code,
+        group: match group.as_str() { "asset" => AccountGroup::Asset, "liability" => AccountGroup::Liability, "equity" => AccountGroup::Equity, "revenue" => AccountGroup::Revenue, _ => AccountGroup::Expense },
+        normal_side: if normal_side == "debit" { AccountNormalSide::Debit } else { AccountNormalSide::Credit },
+        requires_party, active,
+    })
+}
+
+async fn begin_tenant_transaction(pool: &PgPool, tenant_id: &str) -> Result<Transaction<'static, Postgres>, RepositoryError> {
+    let tenant = parse_uuid(tenant_id, "tenant_id")?;
+    let mut tx = database(pool.begin().await)?;
+    database(sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string()).execute(&mut *tx).await)?;
+    Ok(tx)
+}
+
+async fn load_chart(tx: &mut Transaction<'static, Postgres>, tenant: Uuid) -> Result<ChartOfAccounts, RepositoryError> {
+    let rows = database(sqlx::query(
+        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
+         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \
+         WHERE a.tenant_id = $1 ORDER BY a.code"
+    ).bind(tenant).fetch_all(&mut **tx).await)?;
+    let accounts = rows.iter().map(account_from_row).collect::<Result<Vec<_>, _>>()?;
+    ChartOfAccounts::new(accounts).map_err(|error| repository_error("invalid_chart_of_accounts", error))
+}
+
+async fn load_journal(
+    tx: &mut Transaction<'static, Postgres>,
+    tenant: Uuid,
+    journal_id: Uuid,
+    for_update: bool,
+) -> Result<Option<(JournalEntry, LedgerEntryKind)>, RepositoryError> {
+    let statement = if for_update {
+        "SELECT id::text AS id, document_number, jalali_date, description, status, entry_kind, currency, amount_scale \
+         FROM journal_entries WHERE tenant_id = $1 AND id = $2 FOR UPDATE"
+    } else {
+        "SELECT id::text AS id, document_number, jalali_date, description, status, entry_kind, currency, amount_scale \
+         FROM journal_entries WHERE tenant_id = $1 AND id = $2"
+    };
+    let Some(header) = database(sqlx::query(statement).bind(tenant).bind(journal_id).fetch_optional(&mut **tx).await)? else {
+        return Ok(None);
+    };
+    let id: String = database(header.try_get("id"))?;
+    let document_number: String = database(header.try_get("document_number"))?;
+    let date: i32 = database(header.try_get("jalali_date"))?;
+    let description: String = database(header.try_get("description"))?;
+    let status: String = database(header.try_get("status"))?;
+    let kind: String = database(header.try_get("entry_kind"))?;
+    let currency: String = database(header.try_get("currency"))?;
+    let scale: i16 = database(header.try_get("amount_scale"))?;
+    let currency = Currency::from_str(&currency).map_err(|error| repository_error("invalid_currency", error))?;
+    let scale = u8::try_from(scale).map_err(|_| repository_error("invalid_money_scale", "negative money scale"))?;
+    if scale > Money::MAX_SCALE {
+        return Err(repository_error("invalid_money_scale", format!("scale {scale} exceeds Domain maximum")));
+    }
+    let date = date_from_key(date)?;
+    let status = match status.as_str() {
+        "draft" => JournalStatus::Draft,
+        "posted" => JournalStatus::Posted,
+        _ => return Err(repository_error("invalid_journal_status", status)),
+    };
+    let kind = match kind.as_str() {
+        "regular" => LedgerEntryKind::Regular,
+        "opening" => LedgerEntryKind::Opening,
+        "closing" => LedgerEntryKind::Closing,
+        _ => return Err(repository_error("invalid_ledger_entry_kind", kind)),
+    };
+    let rows = database(sqlx::query(
+        "SELECT a.code AS account_code, l.description, l.debit_minor_units::text AS debit_units, \
+         l.credit_minor_units::text AS credit_units, l.party_id::text AS party_id, \
+         l.cost_center_id::text AS cost_center_id, l.project_id::text AS project_id \
+         FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id \
+         WHERE l.tenant_id = $1 AND l.journal_id = $2 ORDER BY l.line_number"
+    ).bind(tenant).bind(journal_id).fetch_all(&mut **tx).await)?;
+    let mut lines = Vec::with_capacity(rows.len());
+    for row in rows {
+        let account_code: String = database(row.try_get("account_code"))?;
+        let line_description: String = database(row.try_get("description"))?;
+        let debit_text: String = database(row.try_get("debit_units"))?;
+        let credit_text: String = database(row.try_get("credit_units"))?;
+        let debit = debit_text.parse::<i128>().map_err(|_| repository_error("invalid_money", "debit amount is outside i128 range"))?;
+        let credit = credit_text.parse::<i128>().map_err(|_| repository_error("invalid_money", "credit amount is outside i128 range"))?;
+        let party_id: Option<String> = database(row.try_get("party_id"))?;
+        let cost_center_id: Option<String> = database(row.try_get("cost_center_id"))?;
+        let project_id: Option<String> = database(row.try_get("project_id"))?;
+        lines.push(JournalLine {
+            account_code, description: line_description,
+            debit: Money::new(debit, currency, scale).map_err(|error| repository_error("invalid_money", error))?,
+            credit: Money::new(credit, currency, scale).map_err(|error| repository_error("invalid_money", error))?,
+            party_id, cost_center_id, project_id,
+        });
+    }
+    Ok(Some((JournalEntry { id, document_number, date, description, status, lines }, kind)))
+}
+
+async fn has_posting_permission(
+    tx: &mut Transaction<'static, Postgres>,
+    tenant: Uuid,
+    actor: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT EXISTS (SELECT 1 FROM tenant_memberships m \
+         JOIN tenant_role_permissions p ON p.tenant_id = m.tenant_id AND p.role_id = m.role_id \
+         WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
+         AND p.permission_key = 'journal.post') AS allowed"
+    ).bind(tenant).bind(actor).fetch_one(&mut **tx).await?;
+    row.try_get("allowed")
+}
+
+#[async_trait]
+impl AccountingReadRepository for PgAccountingStore {
+    async fn load_chart_of_accounts(&self, context: &AuthenticatedContext) -> Result<ChartOfAccounts, RepositoryError> {
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let chart = load_chart(&mut tx, tenant).await?;
+        database(tx.commit().await)?;
+        Ok(chart)
+    }
+
+    async fn load_ledger_records(
+        &self, context: &AuthenticatedContext, through_date: JalaliDate, include_drafts: bool,
+    ) -> Result<Vec<LedgerRecord>, RepositoryError> {
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let ids = database(sqlx::query(
+            "SELECT id::text AS id FROM journal_entries WHERE tenant_id = $1 AND jalali_date <= $2 \
+             AND ($3 OR status = 'posted') ORDER BY jalali_date, id"
+        ).bind(tenant).bind(date_key(through_date)).bind(include_drafts).fetch_all(&mut *tx).await)?;
+        let mut records = Vec::with_capacity(ids.len());
+        for row in ids {
+            let id: String = database(row.try_get("id"))?;
+            let id = parse_uuid(&id, "journal_id")?;
+            if let Some((journal, kind)) = load_journal(&mut tx, tenant, id, false).await? {
+                records.push(LedgerRecord { journal, kind });
+            }
+        }
+        database(tx.commit().await)?;
+        Ok(records)
+    }
+}
+
+#[async_trait]
+impl PartyDirectoryReadRepository for PgAccountingStore {
+    async fn load_known_party_ids(&self, context: &AuthenticatedContext) -> Result<Vec<String>, RepositoryError> {
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let rows = database(sqlx::query("SELECT id::text AS id FROM parties WHERE tenant_id = $1 AND is_active = TRUE ORDER BY id")
+            .bind(tenant).fetch_all(&mut *tx).await)?;
+        let ids = rows.iter().map(|row| database(row.try_get::<String, _>("id"))).collect::<Result<Vec<_>, _>>()?;
+        database(tx.commit().await)?;
+        Ok(ids)
+    }
+}
+
+#[async_trait]
+impl JournalPostingAuthorizer for PgAccountingStore {
+    async fn authorize_posting(&self, context: &AuthenticatedContext, journal_id: &str) -> Result<(), AuthorizationError> {
+        if journal_id.trim().is_empty() {
+            return Err(AuthorizationError::new("invalid_journal_id", "journal ID is required"));
+        }
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")
+            .map_err(|_| AuthorizationError::new("invalid_context", "tenant context is invalid"))?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")
+            .map_err(|_| AuthorizationError::new("invalid_context", "actor context is invalid"))?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await
+            .map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization could not be verified"))?;
+        let allowed = has_posting_permission(&mut tx, tenant, actor).await.unwrap_or(false);
+        tx.rollback().await.map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization transaction failed"))?;
+        if allowed { Ok(()) } else { Err(AuthorizationError::new("forbidden", "active tenant membership with journal.post permission is required")) }
+    }
+}
+
+struct PgPostingTransaction {
+    tx: Option<Transaction<'static, Postgres>>,
+    tenant_id: Uuid,
+    actor_id: Uuid,
+}
+
+impl PgPostingTransaction {
+    fn tx(&mut self) -> Result<&mut Transaction<'static, Postgres>, RepositoryError> {
+        self.tx.as_mut().ok_or_else(|| repository_error("transaction_closed", "transaction is already closed"))
+    }
+}
+
+#[async_trait]
+impl JournalPostingTransaction for PgPostingTransaction {
+    async fn authorize_posting(&mut self, actor_id: &str, _journal_id: &str) -> Result<(), AuthorizationError> {
+        let actor = parse_uuid(actor_id, "actor_id")
+            .map_err(|_| AuthorizationError::new("invalid_context", "actor context is invalid"))?;
+        if actor != self.actor_id {
+            return Err(AuthorizationError::new("invalid_context", "actor does not match transaction context"));
+        }
+        let allowed = has_posting_permission(self.tx().map_err(|_| AuthorizationError::new("authorization_unavailable", "transaction is unavailable"))?, self.tenant_id, actor)
+            .await.map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization could not be verified"))?;
+        if allowed { Ok(()) } else { Err(AuthorizationError::new("forbidden", "active tenant membership with journal.post permission is required")) }
+    }
+
+    async fn load_journal_for_update(&mut self, journal_id: &str) -> Result<Option<JournalEntry>, RepositoryError> {
+        let id = parse_uuid(journal_id, "journal_id")?;
+        let tenant = self.tenant_id;
+        Ok(load_journal(self.tx()?, tenant, id, true).await?.map(|(journal, _)| journal))
+    }
+
+    async fn load_chart_of_accounts(&mut self) -> Result<ChartOfAccounts, RepositoryError> {
+        let tenant = self.tenant_id;
+        load_chart(self.tx()?, tenant).await
+    }
+
+    async fn load_fiscal_period(&mut self, fiscal_year: u16) -> Result<FiscalPeriod, RepositoryError> {
+        let tenant = self.tenant_id;
+        let row = database(sqlx::query(
+            "SELECT locked_through_jalali, ends_on_jalali, status FROM fiscal_periods \
+             WHERE tenant_id = $1 AND fiscal_year = $2 FOR SHARE"
+        ).bind(tenant).bind(i16::try_from(fiscal_year).map_err(|_| repository_error("invalid_fiscal_year", "fiscal year is out of range"))?)
+            .fetch_optional(&mut **self.tx()?).await)?;
+        let row = row.ok_or_else(|| repository_error("fiscal_period_not_found", "fiscal period does not exist"))?;
+        let locked: Option<i32> = database(row.try_get("locked_through_jalali"))?;
+        let ends: i32 = database(row.try_get("ends_on_jalali"))?;
+        let status: String = database(row.try_get("status"))?;
+        let locked = if status == "open" { locked } else { Some(ends) };
+        let locked = locked.map(date_from_key).transpose()?;
+        Ok(FiscalPeriod::new(fiscal_year, locked))
+    }
+
+    async fn save_posted_journal(&mut self, journal: &JournalEntry) -> Result<(), RepositoryError> {
+        let journal_id = parse_uuid(&journal.id, "journal_id")?;
+        let actor = self.actor_id;
+        let tenant = self.tenant_id;
+        let result = database(sqlx::query(
+            "UPDATE journal_entries SET status = 'posted', posted_by = $3, posted_at = now(), \
+             updated_at = now(), version = version + 1 WHERE tenant_id = $1 AND id = $2 AND status = 'draft'"
+        ).bind(tenant).bind(journal_id).bind(actor).execute(&mut **self.tx()?).await)?;
+        if result.rows_affected() != 1 {
+            return Err(repository_error("journal_state_conflict", "journal was not in draft state at commit"));
+        }
+        database(sqlx::query(
+            "INSERT INTO audit_events (tenant_id, id, actor_user_id, action_key, aggregate_type, aggregate_id) \
+             VALUES ($1, $2, $3, 'journal.posted', 'journal', $4)"
+        ).bind(tenant).bind(Uuid::new_v4()).bind(actor).bind(journal_id).execute(&mut **self.tx()?).await)?;
+        Ok(())
+    }
+
+    async fn commit(mut self: Box<Self>) -> Result<(), RepositoryError> {
+        let tx = self.tx.take().ok_or_else(|| repository_error("transaction_closed", "transaction is already closed"))?;
+        database(tx.commit().await)
+    }
+
+    async fn rollback(mut self: Box<Self>) -> Result<(), RepositoryError> {
+        let tx = self.tx.take().ok_or_else(|| repository_error("transaction_closed", "transaction is already closed"))?;
+        database(tx.rollback().await)
+    }
+}
+
+#[async_trait]
+impl AccountingUnitOfWork for PgAccountingStore {
+    async fn begin_transaction(&self, context: &AuthenticatedContext) -> Result<Box<dyn JournalPostingTransaction>, RepositoryError> {
+        let tenant_id = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor_id = parse_uuid(context.actor_id(), "actor_id")?;
+        let tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        Ok(Box::new(PgPostingTransaction { tx: Some(tx), tenant_id, actor_id }))
+    }
+}
