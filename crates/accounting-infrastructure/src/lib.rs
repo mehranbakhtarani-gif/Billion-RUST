@@ -30,8 +30,8 @@ impl PgAccountingStore {
     pub fn pool(&self) -> &PgPool { &self.pool }
 }
 
-fn repository_error(code: &str, message: impl ToString) -> RepositoryError {
-    RepositoryError::new(code, message.to_string())
+fn repository_error(code: &str, message: impl std::fmt::Debug) -> RepositoryError {
+    RepositoryError::new(code, format!("{message:?}"))
 }
 fn database<T>(value: Result<T, sqlx::Error>) -> Result<T, RepositoryError> {
     value.map_err(|error| repository_error("database_error", error))
@@ -266,7 +266,8 @@ impl JournalPostingTransaction for PgPostingTransaction {
         if actor != self.actor_id {
             return Err(AuthorizationError::new("invalid_context", "actor does not match transaction context"));
         }
-        let allowed = has_posting_permission(self.tx().map_err(|_| AuthorizationError::new("authorization_unavailable", "transaction is unavailable"))?, self.tenant_id, actor)
+        let tenant_id = self.tenant_id;
+        let allowed = has_posting_permission(self.tx().map_err(|_| AuthorizationError::new("authorization_unavailable", "transaction is unavailable"))?, tenant_id, actor)
             .await.map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization could not be verified"))?;
         if allowed { Ok(()) } else { Err(AuthorizationError::new("forbidden", "active tenant membership with journal.post permission is required")) }
     }
