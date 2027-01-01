@@ -226,7 +226,7 @@ impl ApiError {
  fn internal()->Self { Self{status:StatusCode::INTERNAL_SERVER_ERROR,code:"internal_error"} }
  fn bad_request(code:&'static str)->Self { Self{status:StatusCode::BAD_REQUEST,code} }
  fn from_repository(error: RepositoryError) -> Self {
-  match error.code {
+  match error.code.as_str() {
    "invalid_identifier" | "invalid_sync_cursor" | "invalid_sync_limit" | "invalid_sync_operation"
    | "invalid_device_enrollment" | "invalid_enrollment_challenge" | "invalid_enrollment_proof" => Self::bad_request("invalid_sync_request"),
    "forbidden" | "device_not_enrolled" | "invalid_device_signature" | "invalid_device_key"
