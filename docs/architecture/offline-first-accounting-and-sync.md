@@ -146,6 +146,7 @@ Security and correctness changes required during reimplementation:
 
 Implemented in the target branch:
 - Application-owned local-first operation and synchronization contracts, including explicit local/central states, immutable operation envelopes, push/pull cursors, result dispositions, and a transport-independent coordinator.
+- Domain-validated offline journal commit use case: validates against the shared Rust Domain and local chart/period inputs, serializes exact i128 amounts as decimal strings, encrypts the snapshot, allocates a device sequence, signs the envelope and atomically persists aggregate + outbox.
 - A SQLite local-store adapter with atomic aggregate-revision + outbox commits, idempotent same-operation replay, monotonic revision checks, append-only revision rows, transactional pull-page application, and durable cursor advancement.
 - AES-256-GCM payload encryption with tenant/device/operation binding; no insecure fallback algorithm.
 - Argon2id-derived per-device key-encryption keys wrap the tenant workspace DEK; wrapped-key envelopes bind tenant and device and verify a SHA-256 key fingerprint.
