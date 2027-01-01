@@ -433,3 +433,16 @@
 - [ ] تکمیل security review؛ این lease لغو همکارانه است و تضمین hard revocation یا zeroization نمی‌دهد.
 
 این تغییر قرارداد داخلی نشست کلید را گسترش می‌دهد، اما صفحه یا گردش‌کار UI را تغییر نمی‌دهد؛ بنابراین ui-spec/PRESENTATION.md عمداً دست‌نخورده باقی مانده است.
+
+
+## 23. نشست‌محور کردن ثبت آفلاین در IndexedDB — prototype
+
+- [x] افزودن `commitRevisionAndOutboxWithSession()` برای گرفتن کلید از lease نشست به‌جای دریافت مستقیم DEK از caller.
+- [x] انتقال AbortSignal نشست به مسیر رمزنگاری و بررسی قفل پس از پایان WebCrypto و پیش از ایجاد تراکنش.
+- [x] اتصال abort نشست به تراکنش IndexedDB؛ در صورت قفل پیش از تکمیل، تراکنش revision و outbox لغو می‌شود.
+- [x] افزودن تست رگرسیون برای قفل حین رمزنگاری و اثبات عدم ذخیره هیچ‌یک از دو رکورد.
+- [ ] انتقال read/decrypt، ذخیره/حذف envelope و تمام مسیرهای دیگر به API نشست‌محور؛ متد legacy دریافت‌کنندهٔ CryptoKey همچنان برای سازگاری موجود است.
+- [ ] اتصال lock coordinator به چرخه عمر واقعی PWA، logout و tenant switch.
+- [ ] تست browser-level برای قفل بین تب‌ها و raceهای transaction completion؛ این prototype hard revocation در برابر same-origin compromise را تضمین نمی‌کند.
+
+این تغییر لایهٔ persistence داخلی را گسترش می‌دهد و UI یا گردش‌کار صفحه را تغییر نمی‌دهد؛ بنابراین `ui-spec/PRESENTATION.md` بدون تغییر باقی می‌ماند.
