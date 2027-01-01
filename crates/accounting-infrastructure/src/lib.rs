@@ -617,9 +617,11 @@ impl SyncIngressRepository for PgAccountingStore {
                     o.aggregate_revision, o.device_sequence, o.schema_version,
                     floor(extract(epoch from o.created_at_device)*1000)::bigint AS created_at_device_ms,
                     o.encrypted_payload, o.device_signature, o.dependencies,
-                    r.disposition, r.response_body
+                    COALESCE(d.disposition, r.disposition) AS disposition,
+                    COALESCE(d.response_body, r.response_body) AS response_body
              FROM sync_operations o
              LEFT JOIN sync_operation_results r ON r.tenant_id=o.tenant_id AND r.operation_id=o.operation_id
+             LEFT JOIN sync_operation_decisions d ON d.tenant_id=o.tenant_id AND d.operation_id=o.operation_id
              WHERE o.tenant_id=$1 AND o.operation_id=$2"
         ).bind(tenant).bind(operation_id).fetch_optional(&mut *tx).await)? {
             let stored_hash: Vec<u8> = database(row.try_get("payload_hash"))?;
@@ -808,11 +810,11 @@ impl SyncIngressRepository for PgAccountingStore {
 
         let rows = database(sqlx::query(
             "SELECT o.aggregate_type, o.aggregate_id, o.aggregate_revision,
-                    o.payload_hash, o.encrypted_payload, o.accepted_sequence
+                    o.payload_hash, o.encrypted_payload, d.accepted_sequence
              FROM sync_operations o
-             JOIN sync_operation_results r ON r.tenant_id=o.tenant_id AND r.operation_id=o.operation_id
-             WHERE o.tenant_id=$1 AND o.accepted_sequence>$2 AND r.disposition='accepted'
-             ORDER BY o.accepted_sequence
+             JOIN sync_operation_decisions d ON d.tenant_id=o.tenant_id AND d.operation_id=o.operation_id
+             WHERE o.tenant_id=$1 AND d.accepted_sequence>$2 AND d.disposition='accepted'
+             ORDER BY d.accepted_sequence
              LIMIT $3"
         ).bind(tenant).bind(after).bind((limit + 1) as i64)
          .fetch_all(&mut *tx).await)?;
