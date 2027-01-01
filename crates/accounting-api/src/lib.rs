@@ -28,6 +28,7 @@ pub struct SyncApiState {
     authenticator: Arc<dyn BearerIdentityVerifier>,
     tenant_identity: Arc<dyn TenantIdentityRepository>,
     sync_repository: Arc<dyn SyncIngressRepository>,
+    device_repository: Arc<dyn DeviceEnrollmentRepository>,
 }
 
 impl SyncApiState {
@@ -35,8 +36,9 @@ impl SyncApiState {
         authenticator: Arc<dyn BearerIdentityVerifier>,
         tenant_identity: Arc<dyn TenantIdentityRepository>,
         sync_repository: Arc<dyn SyncIngressRepository>,
+        device_repository: Arc<dyn DeviceEnrollmentRepository>,
     ) -> Self {
-        Self { authenticator, tenant_identity, sync_repository }
+        Self { authenticator, tenant_identity, sync_repository, device_repository }
     }
 }
 
@@ -45,6 +47,9 @@ impl SyncApiState {
 pub fn sync_router(state: Arc<SyncApiState>) -> Router {
     Router::new()
         .route("/v1/tenants/:tenant_id/sync/devices/:device_id/operations", post(sync_push).get(sync_pull))
+        .route("/v1/tenants/:tenant_id/devices/challenges", post(create_device_challenge))
+        .route("/v1/tenants/:tenant_id/devices", post(complete_device_enrollment))
+        .route("/v1/tenants/:tenant_id/devices/:device_id", delete(revoke_device))
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
         .with_state(state)
 }
@@ -62,6 +67,57 @@ async fn authenticate_sync_context(
     state.tenant_identity.resolve_active_membership(identity.issuer(), identity.subject(), tenant_id)
         .await.map_err(|_| ApiError::internal())?
         .ok_or_else(ApiError::forbidden)
+}
+
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateDeviceChallengeRequest {
+    device_id: String,
+}
+
+async fn create_device_challenge(
+    State(state): State<Arc<SyncApiState>>,
+    Path(tenant_id): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<CreateDeviceChallengeRequest>,
+) -> Result<Json<DeviceEnrollmentChallenge>, ApiError> {
+    let context = authenticate_sync_context(&state, &tenant_id, &headers).await?;
+    if !state.tenant_identity.has_permission(&context, "device.enroll").await.map_err(|_| ApiError::internal())? {
+        return Err(ApiError::forbidden());
+    }
+    let challenge = state.device_repository.create_challenge(&context, &request.device_id).await
+        .map_err(ApiError::from_repository)?;
+    Ok(Json(challenge))
+}
+
+async fn complete_device_enrollment(
+    State(state): State<Arc<SyncApiState>>,
+    Path(tenant_id): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<DeviceEnrollmentRequest>,
+) -> Result<Json<EnrolledDevice>, ApiError> {
+    let context = authenticate_sync_context(&state, &tenant_id, &headers).await?;
+    if !state.tenant_identity.has_permission(&context, "device.enroll").await.map_err(|_| ApiError::internal())? {
+        return Err(ApiError::forbidden());
+    }
+    let enrolled = state.device_repository.complete_enrollment(&context, &request).await
+        .map_err(ApiError::from_repository)?;
+    Ok(Json(enrolled))
+}
+
+async fn revoke_device(
+    State(state): State<Arc<SyncApiState>>,
+    Path((tenant_id, device_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let context = authenticate_sync_context(&state, &tenant_id, &headers).await?;
+    if !state.tenant_identity.has_permission(&context, "device.revoke").await.map_err(|_| ApiError::internal())? {
+        return Err(ApiError::forbidden());
+    }
+    state.device_repository.revoke_device(&context, &device_id).await
+        .map_err(ApiError::from_repository)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn sync_push(
@@ -170,8 +226,10 @@ impl ApiError {
  fn bad_request(code:&'static str)->Self { Self{status:StatusCode::BAD_REQUEST,code} }
  fn from_repository(error: RepositoryError) -> Self {
   match error.code {
-   "invalid_identifier" | "invalid_sync_cursor" | "invalid_sync_limit" | "invalid_sync_operation" => Self::bad_request("invalid_sync_request"),
-   "forbidden" | "device_not_enrolled" | "invalid_device_signature" | "invalid_device_key" => Self::forbidden(),
+   "invalid_identifier" | "invalid_sync_cursor" | "invalid_sync_limit" | "invalid_sync_operation"
+   | "invalid_device_enrollment" | "invalid_enrollment_challenge" | "invalid_enrollment_proof" => Self::bad_request("invalid_sync_request"),
+   "forbidden" | "device_not_enrolled" | "invalid_device_signature" | "invalid_device_key"
+   | "device_already_enrolled" => Self::forbidden(),
    _ => Self::internal(),
   }
  }
