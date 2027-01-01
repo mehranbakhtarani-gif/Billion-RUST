@@ -36,7 +36,7 @@ jobs:
             --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
             --set=ON_ERROR_STOP=1 \
             --file=crates/accounting-infrastructure/migrations/0001_initial_accounting_schema.sql
-          PGPASSWORD=ci_only_password psql \\
-            --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \\
-            --set=ON_ERROR_STOP=1 \\
+          PGPASSWORD=ci_only_password psql \
+            --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
+            --set=ON_ERROR_STOP=1 \
             --file=crates/accounting-infrastructure/tests/tenant_rls.sql
