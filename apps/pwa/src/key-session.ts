@@ -3,6 +3,11 @@ import type { KeyEnvelopeContext, WrappedDekEnvelope } from "./key-envelope.js";
 
 export type WorkspaceKeySessionState = "locked" | "unlocking" | "unlocked";
 
+/** Least-privilege surface for components that only need session-bound operations. */
+export interface WorkspaceKeySessionLease {
+  withKey<T>(operation: (key: CryptoKey, signal: AbortSignal) => T | Promise<T>): Promise<T>;
+}
+
 function assertActiveDek(key: CryptoKey): void {
   if (key.type !== "secret" || key.algorithm.name !== "AES-GCM" ||
       key.extractable || !key.usages.includes("encrypt") || !key.usages.includes("decrypt")) {
@@ -11,7 +16,7 @@ function assertActiveDek(key: CryptoKey): void {
 }
 
 /** Holds only the active non-extractable DEK handle in memory. */
-export class WorkspaceKeySession {
+export class WorkspaceKeySession implements WorkspaceKeySessionLease {
   private generation = 0;
   private activeKey: CryptoKey | undefined;
   private currentState: WorkspaceKeySessionState = "locked";
