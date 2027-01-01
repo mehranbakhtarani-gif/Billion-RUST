@@ -32,7 +32,7 @@ impl<R: AccountingReadRepository> crate::queries::AccountingQueries<R> {
             .with_drafts(if request.trial_balance.include_drafts { DraftPolicy::IncludeForPreview } else { DraftPolicy::Exclude })
             .with_closing_entries(if request.trial_balance.include_closing_entries { ClosingEntryPolicy::Include } else { ClosingEntryPolicy::Exclude });
         let chart = self.repository.load_chart_of_accounts()?;
-        let records = self.repository_for_reports().load_ledger_records(
+        let records = self.repository.load_ledger_records(
             request.trial_balance.date_to,
             request.trial_balance.include_drafts,
         )?;
