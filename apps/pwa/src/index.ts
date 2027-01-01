@@ -44,3 +44,10 @@ export {
   WorkspaceKeyLifecycle,
   type WorkspaceKeyLockCoordinator
 } from "./key-lifecycle.js";
+
+export {
+  createWorkspacePwaRuntime,
+  type WorkspacePwaRuntime,
+  type WorkspacePwaRuntimeOptions
+} from "./workspace-runtime.js";
+export type { WorkspaceKeySessionLease } from "./key-session.js";
