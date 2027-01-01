@@ -2,6 +2,8 @@
 //! All operations establish transaction-local tenant scope before touching tenant data.
 
 pub mod oidc;
+pub mod offline_auth;
+pub use offline_auth::Ed25519OfflineGrantVerifier;
 pub use oidc::{OidcBearerVerifier, OidcVerifierBuildError, OidcVerifierConfig};
 use std::str::FromStr;
 
