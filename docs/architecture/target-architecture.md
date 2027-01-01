@@ -33,8 +33,8 @@ Domain
 |---|---|---|
 | `crates/accounting-domain` | Accounting entities, value objects, invariants, validation and pure calculations | Started |
 | `crates/accounting-application` | Trial-balance, financial-statement and GL party-attribution queries; journal-posting command; async repository, authorization and transaction ports; presentation-neutral DTOs | Initial read and posting slices implemented |
-| `crates/accounting-infrastructure` | PostgreSQL repositories, SQL migrations, file storage and external adapters | Not started |
-| `crates/accounting-api` | Axum HTTP adapter, authentication middleware, request validation and serialization | Not started |
+| `crates/accounting-infrastructure` | PostgreSQL repositories, SQL migrations, file storage and external adapters | PostgreSQL adapter and identity/tenant permission port implemented |
+| `crates/accounting-api` | Axum HTTP adapter, provider-neutral authentication contract, tenant authorization, request validation and serialization | Initial protected trial-balance read endpoint implemented; concrete OIDC verifier and runtime bootstrap remain open |
 | `apps/accounting-ui` | Replaceable UI implementation consuming application/API contracts; IndexedDB draft cache/outbox | Not started |
 | `ui-spec/` | Versioned tool-neutral screen, component, field, action and design-token contract | Not started |
 
