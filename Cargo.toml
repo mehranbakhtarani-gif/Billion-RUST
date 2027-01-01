@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/accounting-domain", "crates/accounting-application", "crates/accounting-infrastructure", "crates/accounting-api", "crates/accounting-server"]
+members = ["crates/accounting-domain", "crates/accounting-application", "crates/accounting-infrastructure", "crates/accounting-api", "crates/accounting-server", "crates/accounting-local-store"]
 resolver = "2"
 
 [workspace.package]
