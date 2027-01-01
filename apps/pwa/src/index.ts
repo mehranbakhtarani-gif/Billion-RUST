@@ -19,6 +19,7 @@ export {
 export {
   createWrappedDek,
   unwrapDek,
+  validateWrappedDekEnvelope,
   type CreatedDekEnvelope,
   type KeyEnvelopeContext,
   type WrappedDekEnvelope
@@ -39,3 +40,7 @@ export {
   createWorkspaceKeyTabCoordinator,
   type WorkspaceLockChannel
 } from "./key-tab-coordinator.js";
+export {
+  WorkspaceKeyLifecycle,
+  type WorkspaceKeyLockCoordinator
+} from "./key-lifecycle.js";
