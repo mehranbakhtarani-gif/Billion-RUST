@@ -86,16 +86,27 @@ async fn begin_tenant_transaction(pool: &PgPool, tenant_id: &str) -> Result<Tran
     Ok(tx)
 }
 
+async fn acquire_advisory_lock(
+    tx: &mut Transaction<'static, Postgres>,
+    scope: &str,
+    tenant: Uuid,
+    object: &str,
+) -> Result<(), sqlx::Error> {
+    let lock_key = format!("billion-rust:{scope}:{tenant}:{object}");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(lock_key)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn load_chart(tx: &mut Transaction<'static, Postgres>, tenant: Uuid, lock_rows: bool) -> Result<ChartOfAccounts, RepositoryError> {
-    let statement = if lock_rows {
-        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
+    if lock_rows {
+        database(acquire_advisory_lock(tx, "chart", tenant, "all").await)?;
+    }
+    let statement = "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
          FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \
-         WHERE a.tenant_id = $1 ORDER BY a.code FOR SHARE OF a"
-    } else {
-        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
-         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \
-         WHERE a.tenant_id = $1 ORDER BY a.code"
-    };
+         WHERE a.tenant_id = $1 ORDER BY a.code";
     let rows = database(sqlx::query(statement).bind(tenant).fetch_all(&mut **tx).await)?;
     let accounts = rows.iter().map(account_from_row).collect::<Result<Vec<_>, _>>()?;
     ChartOfAccounts::new(accounts).map_err(|error| repository_error("invalid_chart_of_accounts", error))
@@ -106,13 +117,11 @@ async fn load_journal(
     journal_id: Uuid,
     for_update: bool,
 ) -> Result<Option<(JournalEntry, LedgerEntryKind)>, RepositoryError> {
-    let statement = if for_update {
-        "SELECT id::text AS id, document_number, jalali_date, description, status, entry_kind, currency, amount_scale \
-         FROM journal_entries WHERE tenant_id = $1 AND id = $2 FOR UPDATE"
-    } else {
-        "SELECT id::text AS id, document_number, jalali_date, description, status, entry_kind, currency, amount_scale \
-         FROM journal_entries WHERE tenant_id = $1 AND id = $2"
-    };
+    if for_update {
+        database(acquire_advisory_lock(tx, "journal", tenant, &journal_id.to_string()).await)?;
+    }
+    let statement = "SELECT id::text AS id, document_number, jalali_date, description, status, entry_kind, currency, amount_scale \
+         FROM journal_entries WHERE tenant_id = $1 AND id = $2";
     let Some(header) = database(sqlx::query(statement).bind(tenant).bind(journal_id).fetch_optional(&mut **tx).await)? else {
         return Ok(None);
     };
@@ -146,8 +155,7 @@ async fn load_journal(
          l.cost_center_id::text AS cost_center_id, l.project_id::text AS project_id \
          FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id \
          WHERE l.tenant_id = $1 AND l.journal_id = $2 ORDER BY l.line_number";
-    let line_query = if for_update { format!("{line_query} FOR SHARE OF l, a") } else { line_query.to_owned() };
-    let rows = database(sqlx::query(&line_query).bind(tenant).bind(journal_id).fetch_all(&mut **tx).await)?;
+    let rows = database(sqlx::query(line_query).bind(tenant).bind(journal_id).fetch_all(&mut **tx).await)?;
     let mut lines = Vec::with_capacity(rows.len());
     for row in rows {
         let account_code: String = database(row.try_get("account_code"))?;
@@ -173,14 +181,36 @@ async fn has_posting_permission(
     tx: &mut Transaction<'static, Postgres>,
     tenant: Uuid,
     actor: Uuid,
+    serialize_authorization_changes: bool,
 ) -> Result<bool, sqlx::Error> {
-    let row = sqlx::query(
-        "SELECT m.user_id FROM tenant_memberships m \
-         JOIN tenant_role_permissions p ON p.tenant_id = m.tenant_id AND p.role_id = m.role_id \
-         WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
-         AND p.permission_key = 'journal.post' FOR SHARE OF m, p"
-    ).bind(tenant).bind(actor).fetch_optional(&mut **tx).await?;
-    Ok(row.is_some())
+    if serialize_authorization_changes {
+        acquire_advisory_lock(tx, "membership", tenant, &actor.to_string()).await?;
+    }
+    let membership = sqlx::query(
+        "SELECT role_id FROM tenant_memberships \
+         WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'"
+    )
+    .bind(tenant)
+    .bind(actor)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(membership) = membership else {
+        return Ok(false);
+    };
+    let role_id: Uuid = membership.try_get("role_id")?;
+
+    if serialize_authorization_changes {
+        acquire_advisory_lock(tx, "role-permissions", tenant, &role_id.to_string()).await?;
+    }
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM tenant_role_permissions \
+         WHERE tenant_id = $1 AND role_id = $2 AND permission_key = 'journal.post')"
+    )
+    .bind(tenant)
+    .bind(role_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(allowed)
 }
 
 #[async_trait]
@@ -240,7 +270,7 @@ impl JournalPostingAuthorizer for PgAccountingStore {
             .map_err(|_| AuthorizationError::new("invalid_context", "actor context is invalid"))?;
         let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await
             .map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization could not be verified"))?;
-        let allowed = has_posting_permission(&mut tx, tenant, actor).await.unwrap_or(false);
+        let allowed = has_posting_permission(&mut tx, tenant, actor, false).await.unwrap_or(false);
         tx.rollback().await.map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization transaction failed"))?;
         if allowed { Ok(()) } else { Err(AuthorizationError::new("forbidden", "active tenant membership with journal.post permission is required")) }
     }
@@ -324,8 +354,14 @@ impl JournalPostingTransaction for PgPostingTransaction {
             return Err(AuthorizationError::new("invalid_context", "actor does not match transaction context"));
         }
         let tenant_id = self.tenant_id;
-        let allowed = has_posting_permission(self.tx().map_err(|_| AuthorizationError::new("authorization_unavailable", "transaction is unavailable"))?, tenant_id, actor)
-            .await.map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization could not be verified"))?;
+        let allowed = has_posting_permission(
+            self.tx().map_err(|_| AuthorizationError::new("authorization_unavailable", "transaction is unavailable"))?,
+            tenant_id,
+            actor,
+            true,
+        )
+        .await
+        .map_err(|_| AuthorizationError::new("authorization_unavailable", "authorization could not be verified"))?;
         if allowed { Ok(()) } else { Err(AuthorizationError::new("forbidden", "active tenant membership with journal.post permission is required")) }
     }
 
@@ -342,9 +378,10 @@ impl JournalPostingTransaction for PgPostingTransaction {
 
     async fn load_fiscal_period(&mut self, fiscal_year: u16) -> Result<FiscalPeriod, RepositoryError> {
         let tenant = self.tenant_id;
+        database(acquire_advisory_lock(self.tx()?, "fiscal-period", tenant, &fiscal_year.to_string()).await)?;
         let row = database(sqlx::query(
             "SELECT locked_through_jalali, ends_on_jalali, status FROM fiscal_periods \
-             WHERE tenant_id = $1 AND fiscal_year = $2 FOR SHARE"
+             WHERE tenant_id = $1 AND fiscal_year = $2"
         ).bind(tenant).bind(i16::try_from(fiscal_year).map_err(|_| repository_error("invalid_fiscal_year", "fiscal year is out of range"))?)
             .fetch_optional(&mut **self.tx()?).await)?;
         let row = row.ok_or_else(|| repository_error("fiscal_period_not_found", "fiscal period does not exist"))?;
