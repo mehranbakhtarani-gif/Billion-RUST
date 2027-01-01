@@ -12,7 +12,7 @@ Last updated: 2027-01-01
 | Jalali date and fiscal-period lock | Implemented; review pending | Legacy 33-year leap rule; tests cover 1403/1404 |
 | CI compile/test | Pending CI run | Workflow added |
 | Production integration / persistence / API | Not started | Explicitly out of scope |
-| Invoice, inventory, payroll, reporting modules | Not started | Future migration slices |
+| Trial balance / general ledger | Implemented; CI validation pending | Exact Money, opening/turnover/closing balances, typed account metadata, explicit draft/closing policies |\n| Invoice, inventory, payroll, financial statements | Not started | Future migration slices |
 
 ## Known decisions
 1. The old 10 IRR balancing tolerance is not carried into the kernel. Any rounding policy must be explicit, auditable and currency-aware.
