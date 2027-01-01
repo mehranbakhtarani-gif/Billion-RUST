@@ -1231,7 +1231,7 @@ impl SyncValidationRepository for PgSyncValidationRepository {
         }
 
         let mut final_decision = decision;
-        if let SyncTerminalDecision::AcceptedJournalDraft(journal) = &final_decision {
+        if let SyncTerminalDecision::AcceptedJournalDraft(journal) = final_decision.clone() {
             if operation.aggregate_revision != 1 || journal.id != operation.aggregate_id {
                 final_decision = SyncTerminalDecision::Conflict { code: "aggregate_revision_conflict".into() };
             } else if !validation_authorization_is_current(&mut tx, tenant, actor, device).await? {
@@ -1248,7 +1248,7 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                 let unknown_party = journal.lines.iter().any(|line| line.party_id.as_ref()
                     .is_some_and(|id| !known_parties.contains(id)));
                 let errors = validate_for_posting(
-                    journal, &chart, &period,
+                    &journal, &chart, &period,
                     PostingPolicy { require_party_dimensions: true, drafts_may_be_posted: true },
                 );
                 if unknown_party || !errors.is_empty() {
