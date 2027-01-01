@@ -78,7 +78,7 @@ pub struct SyncPushResult {
     pub disposition: SyncDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PulledRecord {
     pub aggregate_type: String,
     pub aggregate_id: String,
