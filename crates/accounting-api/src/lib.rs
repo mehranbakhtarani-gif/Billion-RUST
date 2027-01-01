@@ -1,7 +1,6 @@
 //! Axum HTTP adapter with a provider-neutral authentication boundary.
 use std::{str::FromStr, sync::Arc};
 use accounting_application::{
- context::AuthenticatedContext,
  dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
  ports::TenantIdentityRepository,
  queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
@@ -187,7 +186,7 @@ impl From<TrialBalanceReportDto> for ApiTrialBalanceResponse {
 #[cfg(test)]
 mod tests {
  use super::*;
- use accounting_application::{ports::{LedgerRecord,RepositoryError},AccountingReadRepository};
+ use accounting_application::{context::AuthenticatedContext,ports::{LedgerRecord,RepositoryError},AccountingReadRepository};
  use accounting_domain::{account::ChartOfAccounts,date::JalaliDate};
  use axum::{body::Body,http::Request};
  use tower::ServiceExt;
