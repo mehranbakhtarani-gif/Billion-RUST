@@ -30,8 +30,19 @@ jobs:
       - run: cargo fmt --all
       - run: cargo test --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Check browser WASM KDF target
-        run: cargo check -p accounting-kdf --target wasm32-unknown-unknown
+      - name: Build optimized browser WASM KDF artifact
+        run: |
+          cargo build -p accounting-kdf --target wasm32-unknown-unknown --release
+          wasm_file=target/wasm32-unknown-unknown/release/accounting_kdf.wasm
+          test -s "$wasm_file"
+          echo "Raw WASM bytes: $(wc -c < "$wasm_file")"
+          echo "Gzip WASM bytes: $(gzip -c "$wasm_file" | wc -c)"
+      - name: Upload browser WASM KDF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: accounting-kdf-wasm
+          path: target/wasm32-unknown-unknown/release/accounting_kdf.wasm
+          if-no-files-found: error
       - name: Validate PostgreSQL migration
         run: |
           sudo apt-get update
