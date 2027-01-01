@@ -205,7 +205,7 @@
 
 ## 11. کیفیت، امنیت و آماده‌سازی انتشار
 
-- [ ] CI مربوط به HEAD فعلی `8f2a9dd836714a4ce967ca2e756b859e38c064f7` در حال اجراست؛ نتیجه نهایی هنوز تأیید نشده است. آخرین CI موفق قبلی مربوط به HEAD `973779ffa1e59b7ed11a886debedb97ca121153e` است: [Run 53105070724](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105070724) و [Run 53105066447](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105066447).
+- [ ] CI مربوط به HEAD فعلی `8f2a9dd836714a4ce967ca2e756b859e38c064f7` هنوز نتیجه نهایی ندارد (در صف اجراست). آخرین CI موفق قبلی مربوط به HEAD `973779ffa1e59b7ed11a886debedb97ca121153e` است: [Run 53105070724](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105070724) و [Run 53105066447](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105066447).
 - [x] خطاهای Clippy ثبت‌شده در commitهای میانی اصلاح شده‌اند؛ اجرای Clippy برای HEAD جدید هنوز در CI در انتظار نتیجه است.
 - [ ] افزودن coverage هدفمند برای تمام قواعد Domain و مسیرهای حساس.
 - [ ] افزودن تست end-to-end از API تا PostgreSQL با role محدود برای تمام commandها.
