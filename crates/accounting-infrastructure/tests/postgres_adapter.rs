@@ -9,6 +9,7 @@ use sqlx::{postgres::PgPoolOptions, Row};
 use uuid::Uuid;
 
 const TENANT_ID: &str = "00000000-0000-0000-0000-0000000000a1";
+const OTHER_TENANT_ID: &str = "00000000-0000-0000-0000-0000000000b2";
 const ACTOR_ID: &str = "00000000-0000-0000-0000-0000000000d4";
 const VALID_DRAFT_ID: &str = "00000000-0000-0000-0000-0000000000f7";
 const INVALID_DRAFT_ID: &str = "00000000-0000-0000-0000-0000000000f8";
@@ -19,7 +20,7 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     let database_url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must point to the disposable PostgreSQL test database");
     let pool = PgPoolOptions::new()
-        .max_connections(4)
+        .max_connections(1)
         .connect(&database_url)
         .await
         .expect("connect to PostgreSQL test database");
@@ -29,6 +30,34 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     let chart = store.load_chart_of_accounts(&context).await.unwrap();
     assert!(chart.get("1").is_some());
     assert!(chart.get("4").is_some());
+
+    // A transaction-local tenant setting must not leak when the sole pooled
+    // connection is returned and checked out again.
+    let leaked_scope: Option<String> = sqlx::query_scalar(
+        "SELECT current_setting('app.tenant_id', TRUE)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        leaked_scope.as_deref().unwrap_or_default().is_empty(),
+        "tenant context must reset after transaction completion"
+    );
+    let unscoped_account_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM accounts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(unscoped_account_count, 0, "unscoped runtime queries must see no tenant accounts");
+
+    let other_context = AuthenticatedContext::new(OTHER_TENANT_ID, ACTOR_ID).unwrap();
+    let other_chart = store.load_chart_of_accounts(&other_context).await.unwrap();
+    assert!(other_chart.get("1").is_none(), "tenant B must not see tenant A's account chart");
+    assert!(other_chart.get("4").is_none());
+
+    let chart_again = store.load_chart_of_accounts(&context).await.unwrap();
+    assert!(chart_again.get("1").is_some(), "tenant A context must be re-established on pool reuse");
+    assert!(chart_again.get("4").is_some());
 
     let through = JalaliDate::new(1404, 12, 29).unwrap();
     let before = store
@@ -61,12 +90,18 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     let invalid = commands.post_draft(&context, INVALID_DRAFT_ID, "integration-key-invalid").await;
     assert!(invalid.is_err(), "unbalanced journal must not be posted");
     let invalid_id = Uuid::parse_str(INVALID_DRAFT_ID).unwrap();
+    let mut verification_tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(TENANT_ID)
+        .execute(&mut *verification_tx)
+        .await
+        .unwrap();
     let status: String = sqlx::query(
         "SELECT status FROM journal_entries WHERE tenant_id = $1 AND id = $2",
     )
     .bind(Uuid::parse_str(TENANT_ID).unwrap())
     .bind(invalid_id)
-    .fetch_one(&pool)
+    .fetch_one(&mut *verification_tx)
     .await
     .unwrap()
     .try_get("status")
@@ -78,12 +113,13 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     )
     .bind(Uuid::parse_str(TENANT_ID).unwrap())
     .bind(Uuid::parse_str(VALID_DRAFT_ID).unwrap())
-    .fetch_one(&pool)
+    .fetch_one(&mut *verification_tx)
     .await
     .unwrap()
     .try_get("count")
     .unwrap();
     assert_eq!(audit_count, 1, "successful posting writes one audit event");
+    verification_tx.commit().await.unwrap();
 
     pool.close().await;
 }
