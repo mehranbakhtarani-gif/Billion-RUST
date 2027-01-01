@@ -63,7 +63,7 @@ impl SqliteLocalStore {
             .await
             .map_err(db)?;
 
-        if current_version < 0 || current_version > LOCAL_SCHEMA_VERSION {
+        if !(0..=LOCAL_SCHEMA_VERSION).contains(&current_version) {
             return Err(LocalStoreError::CorruptData);
         }
 
