@@ -86,7 +86,7 @@ mod tests {
             tenant_id: "tenant".into(), actor_id: "actor".into(), device_id: "device".into(),
             operation_id: "op-1".into(), aggregate_type: "journal".into(), aggregate_id: "j-1".into(),
             aggregate_revision: 1, device_sequence: 1, schema_version: 1, created_at_unix_ms: 100,
-            payload_hash: [3; 32], encrypted_payload: vec![8, 9, 10], device_signature: vec![],
+            payload_hash: LocalOperationEnvelope::hash_payload(&[8, 9, 10]), encrypted_payload: vec![8, 9, 10], device_signature: vec![],
             dependencies: vec![],
         }
     }
