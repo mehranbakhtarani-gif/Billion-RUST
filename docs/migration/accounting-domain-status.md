@@ -18,7 +18,7 @@ Last updated: 2027-01-01
 | Application layer / use cases | Implemented; CI passed | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
 | API / Axum adapter | Initial read slice implemented; OIDC verifier tests and Clippy passed | Application-owned bearer identity verifier port, Axum trial-balance endpoint, tenant membership/permission resolution, public liveness and exact decimal-string money serialization; API runtime dependency remains Application only |
 | Infrastructure / PostgreSQL and OIDC adapters | PostgreSQL adapter CI passed; OIDC verifier tests and Clippy passed | SQLx tenant-scoped persistence and authorization, plus provider-neutral OIDC discovery/JWT/JWKS verification with asymmetric algorithms, exact issuer/audience checks, startup JWKS warm-up and signing-key rotation |
-| Server runtime composition | Implemented; full CI pending | Composition root wires API, Application, PostgreSQL and OIDC; required environment configuration, readiness, liveness and graceful shutdown; no automatic migrations or sample data |
+| Server runtime composition | Implemented; PostgreSQL 17 CI passed | Composition root wires API, Application, PostgreSQL and OIDC; required environment configuration, readiness, liveness and graceful shutdown; no automatic migrations or sample data |
 | Versioned PostgreSQL migrations | Implemented; PostgreSQL 17 CI passed | Embedded SQLx migrator, dedicated migration runner, `_sqlx_migrations` version/checksum tracking and repeat-run no-op check |
 | Signed numeric boundaries | Implemented; PostgreSQL 17 CI passed | `Money::parse` and PostgreSQL numeric decoding cover full signed `i128`; `NUMERIC(39,0)` boundary round-trip integration coverage |
 | Journal posting idempotency | Implemented; CI passed on prior slice | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request integration test included |
@@ -82,3 +82,10 @@ Last updated: 2027-01-01
 - `GET /health/live` is public and reports process liveness only; it is not a database readiness check.
 - Monetary minor units are serialized as decimal strings, not JSON numbers, to preserve exact `i128` values in JavaScript clients.
 - No identity vendor, issuer, audience or production secret is configured. The verifier accepts JWT-formatted access tokens only; opaque access tokens require a separate introspection adapter. Runtime listener/bootstrap, readiness, browser BFF/cookie flow, CSRF layer and write endpoints remain open. No production or sample business data was seeded.
+
+## Server runtime and deployment
+
+- `crates/accounting-server` is the composition root; it connects the restricted PostgreSQL runtime role, validates OIDC discovery and warms the JWKS cache before opening the Axum listener.
+- `GET /health/live` and DB-backed `GET /health/ready` are available; Ctrl+C/SIGTERM trigger graceful shutdown.
+- Startup configuration is environment-based; migrations remain separate and no sample or seed data is created.
+- Full CI passed on head `2ff8f6d573a773fd906e13f044a6973860dd188b` in run [#53091298952](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53091298952): fmt, workspace tests, Clippy, PostgreSQL migration, restricted runtime-role checks and SQLx integration tests.
