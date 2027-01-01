@@ -10,7 +10,7 @@ use accounting_domain::{
 use async_trait::async_trait;
 use serde::Deserialize;
 
-use crate::ports::RepositoryError;
+use crate::{offline::LocalOperationEnvelope, ports::RepositoryError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingSyncOperation {
@@ -22,6 +22,7 @@ pub struct PendingSyncOperation {
     pub aggregate_id: String,
     pub aggregate_revision: u64,
     pub schema_version: u32,
+    pub payload_hash: [u8; 32],
     pub encrypted_payload: Vec<u8>,
 }
 
@@ -178,6 +179,9 @@ where
             || operation.encrypted_payload.is_empty()
         {
             return Err(ValidationAttemptError::Rejected("unsupported_operation_envelope".into()));
+        }
+        if LocalOperationEnvelope::hash_payload(&operation.encrypted_payload) != operation.payload_hash {
+            return Err(ValidationAttemptError::Rejected("payload_hash_mismatch".into()));
         }
         if operation.tenant_id.trim().is_empty()
             || operation.actor_id.trim().is_empty()
@@ -358,7 +362,9 @@ mod tests {
                 device_id: "00000000-0000-0000-0000-000000000003".into(),
                 operation_id: "00000000-0000-0000-0000-000000000004".into(),
                 aggregate_type: "journal".into(), aggregate_id: "journal-1".into(),
-                aggregate_revision: 1, schema_version: 1, encrypted_payload: vec![1],
+                aggregate_revision: 1, schema_version: 1,
+                payload_hash: LocalOperationEnvelope::hash_payload(&[1]),
+                encrypted_payload: vec![1],
             }])
         }
         async fn load_authoritative_context(&self, _: &PendingSyncOperation, _: u16) -> Result<SyncValidationContext, RepositoryError> {
