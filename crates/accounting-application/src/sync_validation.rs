@@ -10,7 +10,7 @@ use accounting_domain::{
 use async_trait::async_trait;
 use serde::Deserialize;
 
-use crate::{context::AuthenticatedContext, ports::RepositoryError};
+use crate::ports::RepositoryError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingSyncOperation {
@@ -128,7 +128,7 @@ where
         for operation in operations {
             match self.validate_one(&operation).await {
                 Ok(decision) => {
-                    let accepted = matches!(decision, SyncTerminalDecision::AcceptedJournalDraft(_));
+                    let accepted = matches!(&decision, SyncTerminalDecision::AcceptedJournalDraft(_));
                     self.repository.finalize_operation(&operation, decision).await?;
                     if accepted { summary.accepted += 1; } else { summary.rejected += 1; }
                 }
@@ -159,12 +159,12 @@ where
         {
             return Err(ValidationAttemptError::Rejected("unsupported_operation_envelope".into()));
         }
-        let tenant_id = uuid::Uuid::parse_str(&operation.tenant_id)
-            .map_err(|_| ValidationAttemptError::Rejected("invalid_tenant_id".into()))?;
-        let actor_id = uuid::Uuid::parse_str(&operation.actor_id)
-            .map_err(|_| ValidationAttemptError::Rejected("invalid_actor_id".into()))?;
-        let context = AuthenticatedContext::new(tenant_id.to_string(), actor_id.to_string())
-            .map_err(|_| ValidationAttemptError::Rejected("invalid_operation_scope".into()))?;
+        if operation.tenant_id.trim().is_empty()
+            || operation.actor_id.trim().is_empty()
+            || operation.device_id.trim().is_empty()
+            || operation.operation_id.trim().is_empty() {
+            return Err(ValidationAttemptError::Rejected("invalid_operation_scope".into()));
+        }
 
         let plaintext = self.decryptor.decrypt(
             &operation.tenant_id,
@@ -207,7 +207,6 @@ where
         }
         // The central sync path accepts a draft only. Posting remains a separate
         // online command with its own current authorization and idempotency key.
-        let _ = context;
         Ok(SyncTerminalDecision::AcceptedJournalDraft(journal))
     }
 }
@@ -302,7 +301,7 @@ fn validation_code(errors: &[ValidationError]) -> &'static str {
 mod tests {
     use super::*;
     use accounting_domain::{
-        Account, AccountGroup, AccountLevel, AccountNormalSide, JalaliDate,
+        Account, AccountGroup, AccountLevel, AccountNormalSide,
     };
     use std::{collections::BTreeSet, sync::{Arc, Mutex}};
 
@@ -377,7 +376,7 @@ mod tests {
         let service = SyncValidationService::new(repo.clone(), FakeDecryptor(snapshot("journal-1", "1000")));
         let result = service.process_batch("worker-a", 10, 60).await.unwrap();
         assert_eq!(result.accepted, 1);
-        assert!(matches!(*repo.decision.lock().unwrap(), Some(SyncTerminalDecision::AcceptedJournalDraft(_))));
+        assert!(matches!(repo.decision.lock().unwrap().as_ref(), Some(SyncTerminalDecision::AcceptedJournalDraft(_))));
     }
 
     #[tokio::test]
@@ -387,7 +386,7 @@ mod tests {
             let service = SyncValidationService::new(repo.clone(), FakeDecryptor(payload));
             let result = service.process_batch("worker-a", 10, 60).await.unwrap();
             assert_eq!(result.rejected, 1);
-            assert!(matches!(*repo.decision.lock().unwrap(), Some(SyncTerminalDecision::Rejected { .. })));
+            assert!(matches!(repo.decision.lock().unwrap().as_ref(), Some(SyncTerminalDecision::Rejected { .. })));
         }
     }
 }
