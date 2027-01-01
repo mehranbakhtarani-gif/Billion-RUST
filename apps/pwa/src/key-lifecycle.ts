@@ -75,8 +75,13 @@ export class WorkspaceKeyLifecycle {
     await this.session.unlock(passphrase, context, envelope, kdf, cryptoProvider);
   }
 
-  lock(): void {
+  /** Invalidates pending local work after the coordinator has applied a remote lock. */
+  invalidatePendingOperations(): void {
     this.generation += 1;
+  }
+
+  lock(): void {
+    this.invalidatePendingOperations();
     this.lockCoordinator.lock();
   }
 }
