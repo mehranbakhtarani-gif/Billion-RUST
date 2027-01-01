@@ -240,6 +240,30 @@ INSERT INTO sync_validation_jobs (tenant_id, operation_id)
 VALUES ('00000000-0000-0000-0000-0000000000a1',
         '00000000-0000-0000-0000-0000000000c1');
 
+-- Second operation deliberately references a missing key ID to verify durable retry.
+INSERT INTO sync_operations
+    (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
+     aggregate_revision, device_sequence, schema_version, created_at_device,
+     payload_hash, encrypted_payload, device_signature, dependencies)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c3',
+     '00000000-0000-0000-0000-0000000000d9',
+     '00000000-0000-0000-0000-0000000000d4',
+     'journal', '00000000-0000-0000-0000-0000000000c4',
+     1, 2, 1, now(),
+     decode(repeat('33', 32), 'hex'), decode('0200', 'hex'),
+     decode(repeat('22', 64), 'hex'), '[]'::jsonb);
+INSERT INTO sync_operation_results
+    (tenant_id, operation_id, disposition, response_code, response_body)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c3',
+     'pending_validation', 'awaiting_domain_validation', '{}'::jsonb);
+INSERT INTO sync_validation_jobs (tenant_id, operation_id)
+VALUES ('00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000c3');
+
 INSERT INTO journal_entries
     (tenant_id, id, fiscal_year, document_number, jalali_date, status,
      currency, amount_scale, created_by)
