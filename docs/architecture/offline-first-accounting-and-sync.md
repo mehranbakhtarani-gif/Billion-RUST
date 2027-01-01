@@ -142,6 +142,17 @@ Security and correctness changes required during reimplementation:
 - Legacy local-folder JSON backups are not accepted as the production security format. New backups must be authenticated and encrypted, versioned, integrity checked, and restored into an isolated staging transaction before activation.
 - The legacy local-storage mirror and IndexedDB recovery behavior is retained as a browser-adapter capability, not as the source of truth for the durable SQLite client.
 
+## Offline grant issuance endpoint
+
+The server exposes `POST /v1/tenants/{tenant_id}/devices/{device_id}/offline-grant` only when the server signing key is configured. The caller must authenticate with OIDC; the target device must be enrolled and active; the current tenant role must include `offline.grant.issue` and `journal.create_draft`. The API does not accept privilege, command or data-scope claims from the client. The repository derives the journal local-commit capability from current permissions, optionally includes `sync.push` and `sync.pull`, signs a device-bound grant, rechecks those permissions and device state, and records the issuance in the tenant audit log before returning it.
+
+Server configuration:
+- `OFFLINE_GRANT_SIGNING_KEY_ID`: active Ed25519 signing-key identifier.
+- `OFFLINE_GRANT_SIGNING_KEY_HEX`: 32-byte signing seed as exactly 64 hexadecimal characters; provide through a secret manager, never commit it.
+- `OFFLINE_GRANT_MAX_LIFETIME_SECONDS`: optional maximum lifetime, default 604800 seconds and capped at 30 days.
+
+If the signing key is not configured, the grant endpoint is not mounted. Signing-key rotation, KMS-backed signing-key custody and trusted anti-clock-rollback verification on disconnected devices remain deployment/security work.
+
 ## Central decryption and key authority
 
 The server-side acceptance path requires a tenant DEK that is decryptable by a narrowly scoped validation worker. The current device passcode-wrapped DEK is a local unlock envelope only; it does not grant the server decryption capability. The selected KMS-backed key authority, device delivery, key versioning, rotation, and threat-model consequences are specified in [ADR-0007](adr/0007-server-readable-tenant-data-keys.md). Until that lifecycle and the validation worker are implemented, the inbox remains pending_validation and no accepted cursor is advanced.
