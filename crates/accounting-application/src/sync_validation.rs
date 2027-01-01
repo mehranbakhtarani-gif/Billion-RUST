@@ -39,6 +39,7 @@ pub enum PayloadDecryptionError {
     InvalidEnvelope,
     AuthenticationFailed,
     KeyUnavailable,
+    KeyRevoked,
     ProviderUnavailable,
 }
 
@@ -198,6 +199,8 @@ where
         ).await.map_err(|error| match error {
             PayloadDecryptionError::KeyUnavailable | PayloadDecryptionError::ProviderUnavailable =>
                 ValidationAttemptError::Retryable,
+            PayloadDecryptionError::KeyRevoked =>
+                ValidationAttemptError::Rejected("tenant_key_revoked".into()),
             PayloadDecryptionError::InvalidEnvelope =>
                 ValidationAttemptError::Rejected("invalid_encrypted_payload".into()),
             PayloadDecryptionError::AuthenticationFailed =>
