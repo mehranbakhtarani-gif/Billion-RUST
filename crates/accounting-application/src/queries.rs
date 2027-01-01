@@ -1,4 +1,4 @@
-use accounting_domain::{compute_trial_balance, date::JalaliDate, ledger::{ClosingEntryPolicy, DraftPolicy, LedgerEntry, LedgerError, TrialBalanceQuery}, money::Currency};
+use accounting_domain::{compute_trial_balance, date::JalaliDate, financial_statements::FinancialStatementError, ledger::{ClosingEntryPolicy, DraftPolicy, LedgerEntry, LedgerError, TrialBalanceQuery}, money::Currency, subsidiary_reconciliation::SubsidiaryReconciliationError};
 use crate::{dto::TrialBalanceReportDto, ports::{AccountingReadRepository, RepositoryError}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +13,7 @@ impl TrialBalanceRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApplicationError { Repository(RepositoryError), InvalidRequest(LedgerError), Domain(LedgerError) }
+pub enum ApplicationError { Repository(RepositoryError), InvalidRequest(LedgerError), Domain(LedgerError), FinancialStatements(FinancialStatementError), PartyAttribution(SubsidiaryReconciliationError) }
 impl From<RepositoryError> for ApplicationError { fn from(value: RepositoryError) -> Self { Self::Repository(value) } }
 
 /// Read-only query use cases. This service is independent of database, transport and UI.
