@@ -14,7 +14,7 @@ pub use dto::{
     ControlAccountSideDto, PartyBalanceDto, ReconciliationSourceLineDto, PartyAttributionReportDto, JournalPostingResultDto,
 };
 pub use ports::{AccountingReadRepository, PartyDirectoryReadRepository, LedgerRecord, RepositoryError, AuthorizationError, JournalPostingAuthorizer, JournalPostingTransaction, AccountingUnitOfWork, IdempotencyClaim, IdempotencyError, TenantIdentityRepository};
-pub use queries::{AccountingQueries, ApplicationError, TrialBalanceRequest};
+pub use queries::{AccountingQueries, ApplicationError, TrialBalanceRequest, TrialBalanceRequestError};
 pub use financial_queries::FinancialStatementsRequest;
 pub use party_queries::PartyAttributionRequest;
 pub use commands::JournalCommands;
