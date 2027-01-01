@@ -691,3 +691,20 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [ ] اجرای PWA/Rust CI روی commitهای کد این زیرمرحله و ثبت نتیجهٔ واقعی.
 
 این تغییر فقط قرارداد primitive را اصلاح می‌کند؛ هنوز envelope v2، record v2 یا اتصال allocator به مسیر رمزگذاری فعال نشده‌اند. رمزنگاری فعلی production-safe نیست و UI محصول تغییری نکرده است.
+
+## 42. پیاده‌سازی envelope نسخهٔ ۲ و descriptor احراز‌شدهٔ نسل DEK
+
+- [x] حفظ serialization دقیق AAD نسخهٔ ۱ برای سازگاری با envelopeهای ذخیره‌شده.
+- [x] افزودن descriptor تغییرناپذیر شامل generationId تصادفی ۱۲۸ بیتی و noncePrefix چهار‌بایتی.
+- [x] احراز هر دو فیلد descriptor در AAD نسخهٔ ۲ و رد شناسه/طول prefix نامعتبر.
+- [x] افزودن API ساخت envelope v2 و unlock مشترک برای نسخه‌های ۱ و ۲.
+- [x] حفظ descriptor و DEK در KEK rewrap نسخهٔ ۲؛ بدون reset یا تغییر nonce namespace.
+- [x] گسترش مقایسهٔ compare-and-swap در IndexedDB برای مقایسهٔ generationId و noncePrefix.
+- [x] افزودن تست tamper/mismatch descriptor، طول نامعتبر و حفظ descriptor پس از rewrap.
+- [ ] اجرای PWA/Rust CI روی commitهای کد این زیرمرحله و ثبت نتیجهٔ واقعی.
+- [ ] اتصال ایجاد descriptor و namespace در lifecycle با درج اتمیک و crash-safe.
+- [ ] اعمال سیاست v1 read-only در تمام مسیرهای عمومی و افزودن تست سازگاری fixtureهای ذخیره‌شده.
+- [ ] افزودن record envelope v2 و اتصال capability محدود به allocator؛ بدون فعال‌سازی روی DEKهای قدیمی.
+- [ ] طراحی و اجرای staged DEK rotation و cutover پس از رمزگذاری مجدد و راستی‌آزمایی تمام داده‌ها.
+
+این زیرمرحله فقط envelope کلید را نسخه‌بندی می‌کند؛ هنوز allocator به رمزنگاری رکوردها متصل نشده و مهاجرت داده یا production readiness انجام نشده است. UI محصول تغییری نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
