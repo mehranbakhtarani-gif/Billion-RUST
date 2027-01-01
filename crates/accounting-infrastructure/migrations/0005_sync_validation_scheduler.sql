@@ -1,6 +1,6 @@
 -- Cross-tenant scheduler exposes only tenant IDs with at least one currently
 -- claimable validation job. Tenant payloads and operation details remain under RLS.
-CREATE FUNCTION public.claim_sync_validation_tenants(p_limit integer)
+CREATE FUNCTION public.list_ready_sync_validation_tenants(p_limit integer)
 RETURNS TABLE(tenant_id uuid)
 LANGUAGE sql
 SECURITY DEFINER
@@ -35,4 +35,4 @@ $$;
 
 -- The SECURITY DEFINER function is deliberately narrow: it reveals only tenant
 -- identifiers needed for scheduling, never operation payloads or business data.
-REVOKE ALL ON FUNCTION public.claim_sync_validation_tenants(integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.list_ready_sync_validation_tenants(integer) FROM PUBLIC;
