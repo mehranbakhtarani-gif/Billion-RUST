@@ -182,6 +182,7 @@ pub trait SyncIngressRepository: Send + Sync {
     async fn pull_accepted(
         &self,
         context: &AuthenticatedContext,
+        device_id: &str,
         cursor: Option<&str>,
         limit: usize,
     ) -> Result<SyncPullPage, crate::ports::RepositoryError>;
