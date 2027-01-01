@@ -177,6 +177,7 @@ where
         let pending = self.store.pending_outbox(batch_size).await.map_err(|_| "local_outbox_unavailable".to_owned())?;
         for item in pending {
             if item.envelope.device_signature.len() != 64 { return Err("missing_device_signature".into()); }
+            if !authorization.permits_data_scope(&item.envelope.aggregate_type) { return Err("sync_data_scope_denied".into()); }
             if item.envelope.tenant_id != context.tenant_id()
                 || item.envelope.actor_id != context.actor_id()
                 || item.envelope.device_id != device_id {
@@ -206,6 +207,9 @@ where
             .map_err(|_| "local_sync_cursor_unavailable".to_owned())?;
         loop {
             let page = self.transport.pull_page(context, device_id, cursor.as_deref(), batch_size).await?;
+            if page.records.iter().any(|record| !authorization.permits_data_scope(&record.aggregate_type)) {
+                return Err("sync_data_scope_denied".into());
+            }
             let more = page.has_more;
             cursor = page.next_cursor.clone();
             self.store.apply_pull_page(context.tenant_id(), &page).await
