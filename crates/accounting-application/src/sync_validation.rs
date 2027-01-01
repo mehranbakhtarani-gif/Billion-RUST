@@ -230,7 +230,7 @@ where
             .map_err(|code| ValidationAttemptError::Rejected(code.into()))?;
         let authoritative = self.repository.load_authoritative_context(operation, journal.date.year).await
             .map_err(|error| {
-                match error.code {
+                match error.code.as_str() {
                     "forbidden" | "device_revoked" =>
                         ValidationAttemptError::Rejected("sync_authorization_revoked".into()),
                     "invalid_identifier" =>
