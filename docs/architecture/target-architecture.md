@@ -6,6 +6,8 @@ Billion-RUST is a clean implementation of a company accounting system. Hesab2 is
 
 The target is a layered Rust application with an independently replaceable user interface. Each capability is reviewed against the legacy behavior, then implemented in the layer that owns its responsibility. A capability is not moved to Rust automatically: language and technology are selected based on correctness, operational constraints, maintainability and integration needs.
 
+Persistence and deployment choices are intentionally pending. See [Infrastructure and Persistence Decision](infrastructure-storage-options.md) for the reviewed Hesab2 storage paths and candidate designs. No database or Infrastructure adapter is selected until the operating model is confirmed.
+
 ## Dependency direction
 
 ```text
