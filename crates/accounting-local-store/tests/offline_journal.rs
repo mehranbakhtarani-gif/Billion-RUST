@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use accounting_application::{
-    AuthenticatedContext, LocalCommitState, LocalJournalCommitError, LocalJournalCommitRequest,
+    AuthenticatedContext, LocalAccountingStore, LocalCommitState, LocalJournalCommitError, LocalJournalCommitRequest,
     LocalJournalCommands, VerifiedOfflineAuthorization,
 };
 use accounting_domain::{
