@@ -75,9 +75,13 @@ function validateEnvelope(envelope: WrappedDekEnvelope): void {
 export async function createWrappedDek(
   kek: CryptoKey,
   context: KeyEnvelopeContext,
+  salt: Uint8Array,
   cryptoProvider: Crypto = globalThis.crypto
 ): Promise<CreatedDekEnvelope> {
   assertKek(kek);
+  if (!(salt instanceof Uint8Array) || salt.byteLength !== SALT_BYTES) {
+    throw new TypeError("A 16-byte KDF salt is required");
+  }
   const rawDek = new Uint8Array(32);
   try {
     cryptoProvider.getRandomValues(rawDek);
@@ -86,7 +90,6 @@ export async function createWrappedDek(
     );
     const exported = new Uint8Array(await cryptoProvider.subtle.exportKey("raw", extractableDek));
     try {
-      const salt = cryptoProvider.getRandomValues(new Uint8Array(SALT_BYTES));
       const nonce = cryptoProvider.getRandomValues(new Uint8Array(NONCE_BYTES));
       const ciphertext = await cryptoProvider.subtle.encrypt(
         { name: "AES-GCM", iv: nonce, additionalData: aad(context), tagLength: TAG_BITS },
@@ -104,7 +107,7 @@ export async function createWrappedDek(
           memoryKiB: KDF_MEMORY_KIB,
           iterations: KDF_ITERATIONS,
           parallelism: KDF_PARALLELISM,
-          salt,
+          salt: Uint8Array.from(salt),
           nonce,
           ciphertext
         }
