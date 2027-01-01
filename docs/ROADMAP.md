@@ -540,3 +540,14 @@
 - [ ] پوشش lock/unlock race، tab suspend/crash و اتصال مسیرهای logout و tenant switch در اپلیکیشن میزبان.
 - [ ] تکمیل security review؛ BroadcastChannel ابزار هماهنگی same-origin است، نه مرز احراز هویت یا تضمین تحویل پیام.
 - UI محصول تغییری ندارد؛ harness صرفاً ابزار تست است و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 32. پوشش چرخهٔ قفل/بازکردن و ابطال عملیات بین‌تبری — prototype
+
+- [x] گسترش harness مرورگر برای بازکردن مجدد نشست با DEK غیرقابل‌استخراج و مشاهدهٔ وضعیت واقعی هر tab.
+- [x] افزودن تست Chromium برای lock بین‌تبری، unlock محلی پس از lock و انتشار lock بعدی به تمام تب‌ها.
+- [x] افزودن تست Chromium برای ابطال یک عملیات محافظت‌شدهٔ درحال‌اجرا پس از دریافت lock از تب دیگر.
+- [ ] اجرای TypeScript check، unit tests، تست‌های Chromium و build روی HEAD این مرحله؛ تا اعلام نتیجهٔ GitHub Actions این تست‌ها CI-validated محسوب نمی‌شوند.
+- [ ] تست tab suspend/crash و تضمین‌های محدودیت تحویل BroadcastChannel؛ تست حاضر فقط تب‌های فعال و same-origin را پوشش می‌دهد.
+- [ ] اتصال به logout، تغییر tenant/workspace و bootstrap برنامهٔ میزبان پس از ایجاد واقعی آن‌ها.
+- UI محصول تغییری ندارد؛ harness فقط ابزار تست است و `ui-spec/PRESENTATION.md` بدون تغییر می‌ماند.
