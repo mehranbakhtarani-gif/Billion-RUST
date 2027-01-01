@@ -235,6 +235,22 @@ mod tests {
     }
 
     #[test]
+    fn locked_fiscal_period_rejects_posting_and_rolls_back() {
+        let uow = MemoryUnitOfWork {
+            journal: RefCell::new(fixture_journal()),
+            chart: fixture_chart(),
+            period: FiscalPeriod::new(1404, Some(JalaliDate::new(1404, 9, 10).unwrap())),
+        };
+        let command = JournalCommands::new(
+            &uow, AllowPosting,
+            PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
+        );
+        let result = command.post_draft("actor-1", "journal-1");
+        assert!(matches!(result, Err(ApplicationError::PostingValidation(errors)) if errors.iter().any(|e| matches!(e, ValidationError::LockedPeriod))));
+        assert_eq!(uow.journal.borrow().status, JournalStatus::Draft);
+    }
+
+    #[test]
     fn already_posted_journal_cannot_be_posted_twice() {
         let mut journal = fixture_journal();
         journal.status = JournalStatus::Posted;
