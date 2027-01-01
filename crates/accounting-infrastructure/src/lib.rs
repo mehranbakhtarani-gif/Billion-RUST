@@ -566,6 +566,7 @@ impl SyncIngressRepository for PgAccountingStore {
             || operation.aggregate_revision > i64::MAX as u64
             || operation.device_sequence == 0
             || operation.device_sequence > i64::MAX as u64
+            || operation.created_at_unix_ms > i64::MAX as u64
             || operation.encrypted_payload.is_empty()
             || operation.encrypted_payload.len() > 16 * 1024 * 1024
             || operation.dependencies.len() > 256
@@ -624,8 +625,8 @@ impl SyncIngressRepository for PgAccountingStore {
                 .map_err(|_| repository_error("invalid_dependencies", "dependencies could not be serialized"))?;
             let same_envelope =
                 stored_hash.as_slice() == operation.payload_hash.as_slice()
-                && database(row.try_get::<String, _>("device_id"))? == operation.device_id
-                && database(row.try_get::<String, _>("actor_user_id"))? == operation.actor_id
+                && database(row.try_get::<String, _>("device_id"))? == device.to_string()
+                && database(row.try_get::<String, _>("actor_user_id"))? == actor.to_string()
                 && database(row.try_get::<String, _>("aggregate_type"))? == operation.aggregate_type
                 && database(row.try_get::<String, _>("aggregate_id"))? == operation.aggregate_id
                 && database(row.try_get::<i64, _>("aggregate_revision"))? == operation.aggregate_revision as i64
