@@ -155,3 +155,66 @@ mod tests {
         );
     }
 }
+
+/// Server-side issuer. Callers must obtain permission and data-scope claims from
+/// current tenant membership; clients never choose their own grant privileges.
+pub struct Ed25519OfflineGrantIssuer {
+    key_id: String,
+    signing_key: ed25519_dalek::SigningKey,
+    max_lifetime_seconds: u64,
+}
+
+impl Ed25519OfflineGrantIssuer {
+    pub fn new(
+        key_id: impl Into<String>,
+        signing_key: ed25519_dalek::SigningKey,
+        max_lifetime_seconds: u64,
+    ) -> Result<Self, OfflineAuthorizationError> {
+        let key_id = key_id.into();
+        if key_id.trim().is_empty() || max_lifetime_seconds == 0 || max_lifetime_seconds > 30 * 24 * 60 * 60 {
+            return Err(OfflineAuthorizationError::InvalidGrant);
+        }
+        Ok(Self { key_id, signing_key, max_lifetime_seconds })
+    }
+
+    pub fn issue(
+        &self,
+        tenant_id: &str,
+        actor_id: &str,
+        device_id: &str,
+        now_unix: u64,
+        requested_lifetime_seconds: u64,
+        permissions: BTreeSet<String>,
+        allowed_commands: BTreeSet<String>,
+        data_scope: BTreeSet<String>,
+    ) -> Result<OfflineAuthorizationGrant, OfflineAuthorizationError> {
+        if tenant_id.trim().is_empty() || actor_id.trim().is_empty() || device_id.trim().is_empty()
+            || requested_lifetime_seconds == 0 || requested_lifetime_seconds > self.max_lifetime_seconds
+            || permissions.is_empty() || allowed_commands.is_empty() || data_scope.is_empty() {
+            return Err(OfflineAuthorizationError::InvalidGrant);
+        }
+        let expires_at_unix = now_unix.checked_add(requested_lifetime_seconds)
+            .ok_or(OfflineAuthorizationError::InvalidGrant)?;
+        let mut grant = OfflineAuthorizationGrant {
+            grant_id: uuid::Uuid::new_v4().to_string(),
+            tenant_id: tenant_id.to_owned(),
+            actor_id: actor_id.to_owned(),
+            device_id: device_id.to_owned(),
+            issued_at_unix: now_unix,
+            not_before_unix: now_unix,
+            expires_at_unix,
+            permissions,
+            allowed_commands,
+            data_scope,
+            signing_key_id: self.key_id.clone(),
+            signature: Vec::new(),
+        };
+        use ed25519_dalek::Signer;
+        grant.signature = self.signing_key.sign(
+            &Ed25519OfflineGrantVerifier::canonical_claims(&grant)?
+        ).to_bytes().to_vec();
+        Ok(grant)
+    }
+
+    pub fn verifying_key(&self) -> VerifyingKey { self.signing_key.verifying_key() }
+}
