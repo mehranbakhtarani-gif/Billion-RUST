@@ -1,26 +1,40 @@
-# PWA browser persistence foundation
+# Billion-RUST PWA browser foundation
 
-This package is the browser-specific persistence boundary for the installable PWA. It is independent of React, Rust Domain, Rust Application and the server.
+This package currently provides browser-side persistence and workspace-key lifecycle primitives. It is a library foundation, not yet a complete PWA application shell: there is no React entry point, router, login/logout flow, tenant selector or service-worker bootstrap in this package.
 
 ## Implemented
 
 - WebCrypto AES-256-GCM record encryption with authenticated context binding.
-- IndexedDB storage of encrypted envelopes and atomic revision/outbox writes.
+- IndexedDB storage for encrypted records and wrapped DEK envelopes.
+- Atomic local revision/outbox writes, with a session-bound commit API.
+- Session-bound encrypted-record reads.
 - Rust Argon2id KDF compiled to browser WASM and generated wasm-bindgen glue in CI.
-- A module Worker initializes the WASM module, derives the KEK, imports it as a non-extractable AES-GCM CryptoKey using WebCrypto, clears transient typed arrays best-effort, and returns only the CryptoKey handle.
-- Typed Worker client transfers private copies of passphrase/salt buffers and validates the returned CryptoKey.
-- Vite bundles the Worker and WASM module for the browser package.
+- A module Worker that derives the KEK and imports it as a non-extractable AES-GCM CryptoKey.
+- Versioned DEK envelope creation and unwrap, with tenant/device/envelope AAD binding.
+- In-memory workspace key session with locked/unlocking/unlocked states and cooperative operation leases.
+- Lock-only BroadcastChannel coordination across tabs.
+- `WorkspaceKeyLifecycle` enrollment and unlock orchestration: persist-before-activate, insert-only envelope creation, cross-tab lock before activation, and unlock from stored envelope.
 
-## Key lifecycle status
+## Current API flow
 
-The proposed key lifecycle and threat model are documented in [`adr-pwa-key-lifecycle.md`](../../docs/architecture/adr-pwa-key-lifecycle.md). That ADR remains Proposed. The Worker now performs KDF and KEK import, but DEK generation/wrapping, persistent key envelope, unlock, lock, recovery, rotation and device replacement are not implemented.
+- Open `IndexedDbLocalStore` using `IndexedDbLocalStore.open(databaseName)`.
+- Create one `WorkspaceKeySession` per active workspace context.
+- Create a `WorkspaceKeyTabCoordinator` with an opaque, non-identifying channel scope.
+- Construct `WorkspaceKeyLifecycle(store, session, coordinator)`.
+- Use `createAndActivate(...)` for enrollment and `unlockFromStore(...)` for unlock.
+- Route every lock, logout and tenant-switch transition through `WorkspaceKeyLifecycle.lock()` (or the same mandatory coordinator) before changing active workspace context. Do not call the bare session lock where cross-tab propagation is required.
+- Close the IndexedDB store, KDF worker client and tab coordinator when disposing the owning runtime.
+
+The application-level composition root and its logout/tenant-switch integration do not exist yet; the steps above describe the intended integration contract, not an already wired application flow.
 
 ## Security and production limitations
 
-The current Argon2id parameters (19 MiB, two iterations, one lane) mirror the native implementation only for parity evaluation; they are not an approved browser production policy. Mobile performance and memory benchmarks, supported-browser testing and an independent security review remain required.
+The key lifecycle ADR remains Proposed. The current Argon2id parameters (19 MiB, two iterations, one lane) mirror the native implementation only for parity evaluation; they are not an approved browser production policy. The tests that substitute SHA-256 are test doubles only; production KDF must use the Rust/WASM Argon2id Worker.
 
-The returned CryptoKey is non-extractable but can still be used by same-origin code while unlocked. This does not mitigate XSS or malicious same-origin scripts. JavaScript/WASM buffer clearing is best-effort, not guaranteed zeroization. No plaintext fallback is provided.
+The active DEK is a non-extractable CryptoKey held in memory. This does not mitigate XSS or malicious same-origin scripts. Buffer clearing is best-effort, not guaranteed zeroization. Lease cancellation is cooperative: already-started WebCrypto work cannot be forcibly cancelled.
 
-This is not production-ready offline storage. Nonce lifecycle across tabs/restarts/restores, full key lifecycle, encrypted backup/restore, metadata/index leakage review, quota recovery, Service Worker, offline UI and server sync integration remain outstanding. Monetary values must be serialized exactly and must never pass through JavaScript floating point.
+Recovery, rotation, device replacement, finalized passphrase policy, nonce uniqueness across tabs/restarts/restores, encrypted metadata/indexes, backup/restore, quota recovery, service worker, offline UI, application bootstrap, server sync and independent security review remain outstanding. No plaintext fallback is provided.
 
-CI builds the WASM glue into `src/generated` before TypeScript checks and Vite bundling. Run `npm install`, `npm run check`, `npm test` and `npm run build` from this directory.
+Monetary values must be serialized exactly and must never pass through JavaScript floating point.
+
+CI builds the WASM glue into `src/generated` before TypeScript checks, unit tests, Playwright browser tests and Vite bundling. Run `npm install`, `npm run check`, `npm test`, `npm run test:browser` and `npm run build` from this directory.
