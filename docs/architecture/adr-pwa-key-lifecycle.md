@@ -28,6 +28,10 @@ The native SQLite adapter already has a version-1 passcode wrapping format using
 - Compare that option with a maintained, audited browser Argon2id implementation. Do not ship an ad-hoc JavaScript KDF or silently downgrade to PBKDF2.
 - The KDF parameters and passphrase policy must be versioned in the envelope. Parameter upgrades require rewrapping, not reinterpretation of old envelopes.
 
+## Envelope validation before KDF
+
+The PWA unlock orchestration validates the complete supported envelope shape and fixed prototype KDF parameters before invoking the KDF worker. This rejects malformed salt, nonce, ciphertext length, format version or unsupported KDF parameters before expensive derivation begins. Authentication and AAD verification still occur during AES-GCM unwrap after KDF completion. This is input/resource validation, not a production approval of the prototype KDF parameters.
+
 ## Passphrase policy
 
 - The native v1 minimum of four characters is not acceptable as a new browser security policy.
