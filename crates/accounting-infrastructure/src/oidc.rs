@@ -101,7 +101,7 @@ impl OidcBearerVerifier {
         }
         let jwks_url = validate_https_url(&metadata.jwks_uri)
             .ok_or(OidcVerifierBuildError::InvalidConfiguration)?;
-        Ok(Self {
+        let verifier = Self {
             inner: Arc::new(OidcVerifierInner {
                 issuer,
                 audience,
@@ -110,7 +110,11 @@ impl OidcBearerVerifier {
                 jwks: RwLock::new(None),
                 refresh_lock: Mutex::new(()),
             }),
-        })
+        };
+        // Prime the trusted signing-key cache before the API listener can open.
+        verifier.load_jwks(false).await
+            .map_err(|_| OidcVerifierBuildError::DiscoveryUnavailable)?;
+        Ok(verifier)
     }
 
     async fn load_jwks(&self, force_refresh: bool) -> Result<Value, AuthenticationError> {
