@@ -2,6 +2,33 @@ use accounting_domain::{date::JalaliDate, journal::JournalEntry, ledger::LedgerE
 use async_trait::async_trait;
 use crate::context::AuthenticatedContext;
 
+/// Identity returned only after an external bearer credential has been cryptographically verified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedIdentity { issuer: String, subject: String }
+
+impl VerifiedIdentity {
+    pub fn new(issuer: impl Into<String>, subject: impl Into<String>) -> Result<Self, AuthenticationError> {
+        let issuer = issuer.into();
+        let subject = subject.into();
+        if issuer.trim().is_empty() || subject.trim().is_empty() {
+            return Err(AuthenticationError::InvalidCredential);
+        }
+        Ok(Self { issuer, subject })
+    }
+    pub fn issuer(&self) -> &str { &self.issuer }
+    pub fn subject(&self) -> &str { &self.subject }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthenticationError { InvalidCredential, VerifierUnavailable }
+
+/// Application-owned port for verifying an external bearer credential.
+/// Implementations belong to Infrastructure and must fail closed.
+#[async_trait]
+pub trait BearerIdentityVerifier: Send + Sync {
+    async fn authenticate_bearer(&self, token: &str) -> Result<VerifiedIdentity, AuthenticationError>;
+}
+
 /// Storage-neutral record returned by an Infrastructure adapter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerRecord {
