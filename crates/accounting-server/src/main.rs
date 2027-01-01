@@ -191,18 +191,18 @@ mod tests {
         assert_eq!(config.bind_addr, "127.0.0.1:8080".parse().unwrap());
         assert_eq!(config.max_connections, 12);
 
-        assert_eq!(
+        assert!(matches!(
             ServerConfig::from_values("", "postgres://db", "10", "https://idp", "api", "https://idp/discovery"),
             Err(ServerError::Configuration)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             ServerConfig::from_values("127.0.0.1:8080", "postgres://db", "0", "https://idp", "api", "https://idp/discovery"),
             Err(ServerError::Configuration)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             ServerConfig::from_values("127.0.0.1:8080", "", "10", "https://idp", "api", "https://idp/discovery"),
             Err(ServerError::Configuration)
-        );
+        ));
     }
 
     #[tokio::test]
