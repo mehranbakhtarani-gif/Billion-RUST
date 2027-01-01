@@ -38,11 +38,17 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     assert_eq!(before.len(), 1, "only the pre-existing posted fixture is visible");
 
     let commands = JournalCommands::new(store.clone(), store.clone(), PostingPolicy::default());
-    let posted = commands.post_draft(&context, VALID_DRAFT_ID, "integration-key-valid").await.unwrap();
+    let (first, second) = tokio::join!(
+        commands.post_draft(&context, VALID_DRAFT_ID, "integration-key-valid"),
+        commands.post_draft(&context, VALID_DRAFT_ID, "integration-key-valid"),
+    );
+    let posted = first.unwrap();
+    let concurrent_replay = second.unwrap();
     assert_eq!(posted.status, "posted");
     assert_eq!(posted.line_count, 2);
+    assert_eq!(concurrent_replay, posted, "concurrent same-key request must replay the exact original result");
     let replayed = commands.post_draft(&context, VALID_DRAFT_ID, "integration-key-valid").await.unwrap();
-    assert_eq!(replayed, posted, "same key and request must replay the exact original result");
+    assert_eq!(replayed, posted, "sequential retry must replay the exact original result");
     assert!(matches!(commands.post_draft(&context, INVALID_DRAFT_ID, "integration-key-valid").await, Err(accounting_application::queries::ApplicationError::IdempotencyKeyConflict)), "same key with a different journal must conflict");
 
     let after = store
