@@ -86,6 +86,7 @@ pub struct PulledRecord {
     pub revision: u64,
     pub payload_hash: [u8; 32],
     pub encrypted_payload: Vec<u8>,
+    pub state: LocalCommitState,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -103,6 +104,9 @@ pub trait LocalAccountingStore: Send + Sync {
     async fn load_latest_aggregate(
         &self, tenant_id: &str, aggregate_type: &str, aggregate_id: &str,
     ) -> Result<Option<PulledRecord>, LocalStoreError>;
+    async fn list_latest_aggregates(
+        &self, tenant_id: &str, aggregate_type: &str, limit: usize,
+    ) -> Result<Vec<PulledRecord>, LocalStoreError>;
     /// Persists an editable local draft without placing it in the central outbox.
     async fn save_local_draft(&self, envelope: &LocalOperationEnvelope) -> Result<(), LocalStoreError>;
     /// Atomically persists the encrypted aggregate revision and its immutable outbox item.
