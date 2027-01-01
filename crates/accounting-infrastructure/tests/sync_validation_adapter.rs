@@ -20,6 +20,7 @@ const DEVICE_ID: &str = "00000000-0000-0000-0000-0000000000d9";
 const OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c1";
 const JOURNAL_ID: &str = "00000000-0000-0000-0000-0000000000c2";
 const RETRY_OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c3";
+const DEPENDENT_OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c6";
 
 struct TestKms;
 #[async_trait]
@@ -260,8 +261,45 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
     assert!(backoff_scheduled);
     retry_tx.commit().await.unwrap();
 
-    let ready_after_retry = scheduler.ready_tenants(10).await.unwrap();
-    assert!(!ready_after_retry.iter().any(|tenant| tenant == TENANT_ID),
+    // A dependent operation whose prerequisite is terminally rejected is
+    // scheduled so it can receive its own terminal rejection, not left stuck.
+    let dependent_repository = PayloadInjectingRepository {
+        inner: PgSyncValidationRepository::new(pool.clone()),
+        ciphertext: encrypted_journal_snapshot(
+            DEPENDENT_OPERATION_ID,
+            "ci-test-key",
+            "00000000-0000-0000-0000-0000000000c8",
+            "CI-OFFLINE-SYNC-DEPENDENT",
+        ),
+    };
+    let dependent_key_provider = PgTenantDataKeyUnwrapper::new(pool.clone(), TestKms);
+    let dependent_decryptor = KmsBackedTenantPayloadDecryptor::new(dependent_key_provider);
+    let dependent_service = SyncValidationService::new(dependent_repository, dependent_decryptor);
+    let dependent_result = dependent_service.process_batch(TENANT_ID, "ci-sync-worker", 1, 60).await.unwrap();
+    assert_eq!(dependent_result.claimed, 1);
+    assert_eq!(dependent_result.rejected, 1);
+    assert_eq!(dependent_result.accepted, 0);
+
+    let mut dependency_tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(TENANT_ID)
+        .execute(&mut *dependency_tx)
+        .await
+        .unwrap();
+    let dependent_disposition: String = sqlx::query_scalar(
+        "SELECT disposition FROM sync_operation_decisions
+         WHERE tenant_id=$1 AND operation_id=$2"
+    )
+    .bind(uuid::Uuid::parse_str(TENANT_ID).unwrap())
+    .bind(uuid::Uuid::parse_str(DEPENDENT_OPERATION_ID).unwrap())
+    .fetch_one(&mut *dependency_tx)
+    .await
+    .unwrap();
+    assert_eq!(dependent_disposition, "rejected");
+    dependency_tx.commit().await.unwrap();
+
+    let ready_after_terminal_jobs = scheduler.ready_tenants(10).await.unwrap();
+    assert!(!ready_after_terminal_jobs.iter().any(|tenant| tenant == TENANT_ID),
         "future retry jobs must not cause a hot scheduler loop");
     pool.close().await;
 }
