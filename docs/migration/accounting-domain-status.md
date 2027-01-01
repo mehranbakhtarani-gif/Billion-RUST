@@ -15,7 +15,7 @@ Last updated: 2027-01-01
 | Control-account party attribution report | Implemented; CI passed | AR/AP journal-line attribution by party ID; identifies unassigned and unknown IDs; not an independent invoice/payment subledger |
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
-| Application layer / use cases | Initial read and journal-posting slices implemented; CI validation pending | Trial balance, financial statements, GL party attribution, authorized draft-post command, transaction/unit-of-work port and DTOs |
+| Application layer / use cases | Initial read and journal-posting slices implemented; CI passed | Trial balance, financial statements, GL party attribution, authorized draft-post command, transaction/unit-of-work port and DTOs |
 | Infrastructure / persistence / API | Not started | Ports and adapters required before production integration |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
