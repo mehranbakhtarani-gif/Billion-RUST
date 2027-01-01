@@ -19,6 +19,7 @@ const TENANT_ID: &str = "00000000-0000-0000-0000-0000000000a1";
 const DEVICE_ID: &str = "00000000-0000-0000-0000-0000000000d9";
 const OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c1";
 const JOURNAL_ID: &str = "00000000-0000-0000-0000-0000000000c2";
+const RETRY_OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c3";
 
 struct TestKms;
 #[async_trait]
@@ -39,10 +40,15 @@ impl KmsKeyUnwrapper for TestKms {
     }
 }
 
-fn encrypted_journal_snapshot() -> Vec<u8> {
+fn encrypted_journal_snapshot(
+    operation_id: &str,
+    key_id: &str,
+    journal_id: &str,
+    document_number: &str,
+) -> Vec<u8> {
     let plaintext = serde_json::to_vec(&serde_json::json!({
-        "id": JOURNAL_ID,
-        "document_number": "CI-OFFLINE-SYNC-1",
+        "id": journal_id,
+        "document_number": document_number,
         "date": "1404/09/20",
         "description": "CI offline draft",
         "status": "draft",
@@ -69,13 +75,13 @@ fn encrypted_journal_snapshot() -> Vec<u8> {
     aad.push(0);
     aad.extend_from_slice(DEVICE_ID.as_bytes());
     aad.push(0);
-    aad.extend_from_slice(OPERATION_ID.as_bytes());
+    aad.extend_from_slice(operation_id.as_bytes());
     let encrypted = cipher.encrypt(
         Nonce::from_slice(&nonce),
         Payload { msg: &plaintext, aad: &aad },
     ).unwrap();
 
-    let key_id = b"ci-test-key";
+    let key_id = key_id.as_bytes();
     let mut envelope = vec![2u8];
     envelope.extend_from_slice(&(key_id.len() as u16).to_be_bytes());
     envelope.extend_from_slice(key_id);
@@ -146,13 +152,15 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
         .expect("connect using isolated validator role");
     let repository = PayloadInjectingRepository {
         inner: PgSyncValidationRepository::new(pool.clone()),
-        ciphertext: encrypted_journal_snapshot(),
+        ciphertext: encrypted_journal_snapshot(
+            OPERATION_ID, "ci-test-key", JOURNAL_ID, "CI-OFFLINE-SYNC-1",
+        ),
     };
     let key_provider = PgTenantDataKeyUnwrapper::new(pool.clone(), TestKms);
     let decryptor = KmsBackedTenantPayloadDecryptor::new(key_provider);
     let service = SyncValidationService::new(repository, decryptor);
 
-    let result = service.process_batch(TENANT_ID, "ci-sync-worker", 10, 60).await.unwrap();
+    let result = service.process_batch(TENANT_ID, "ci-sync-worker", 1, 60).await.unwrap();
     assert_eq!(result.claimed, 1);
     assert_eq!(result.accepted, 1);
     assert_eq!(result.rejected, 0);
@@ -202,5 +210,49 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
     .unwrap();
     assert_eq!(job_state, "completed");
     tx.commit().await.unwrap();
+
+    // A key ID that is not provisioned is retryable, not blindly accepted or
+    // permanently rejected. The leased job is released with bounded backoff.
+    let retry_repository = PayloadInjectingRepository {
+        inner: PgSyncValidationRepository::new(pool.clone()),
+        ciphertext: encrypted_journal_snapshot(
+            RETRY_OPERATION_ID,
+            "missing-ci-key",
+            "00000000-0000-0000-0000-0000000000c4",
+            "CI-OFFLINE-SYNC-RETRY",
+        ),
+    };
+    let retry_key_provider = PgTenantDataKeyUnwrapper::new(pool.clone(), TestKms);
+    let retry_decryptor = KmsBackedTenantPayloadDecryptor::new(retry_key_provider);
+    let retry_service = SyncValidationService::new(retry_repository, retry_decryptor);
+    let retry_result = retry_service.process_batch(TENANT_ID, "ci-sync-worker", 1, 60).await.unwrap();
+    assert_eq!(retry_result.claimed, 1);
+    assert_eq!(retry_result.retryable, 1);
+    assert_eq!(retry_result.accepted, 0);
+
+    let mut retry_tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(TENANT_ID)
+        .execute(&mut *retry_tx)
+        .await
+        .unwrap();
+    let retry_job = sqlx::query(
+        "SELECT state, attempts, last_error_code, available_at > now() AS backoff_scheduled
+         FROM sync_validation_jobs WHERE tenant_id=$1 AND operation_id=$2"
+    )
+    .bind(uuid::Uuid::parse_str(TENANT_ID).unwrap())
+    .bind(uuid::Uuid::parse_str(RETRY_OPERATION_ID).unwrap())
+    .fetch_one(&mut *retry_tx)
+    .await
+    .unwrap();
+    let retry_state: String = retry_job.try_get("state").unwrap();
+    let attempts: i32 = retry_job.try_get("attempts").unwrap();
+    let last_error: Option<String> = retry_job.try_get("last_error_code").unwrap();
+    let backoff_scheduled: bool = retry_job.try_get("backoff_scheduled").unwrap();
+    assert_eq!(retry_state, "retryable");
+    assert_eq!(attempts, 1);
+    assert_eq!(last_error.as_deref(), Some("tenant_key_unavailable"));
+    assert!(backoff_scheduled);
+    retry_tx.commit().await.unwrap();
     pool.close().await;
 }
