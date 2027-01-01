@@ -35,7 +35,7 @@ DROP OWNED BY billion_runtime_test;
 DROP ROLE billion_runtime_test;
 
 -- Ensure every tenant-owned relation has RLS enabled and an isolation policy.
-DO $
+DO $$
 DECLARE
     missing_rls TEXT;
 BEGIN
@@ -103,7 +103,7 @@ UPDATE journal_entries
  WHERE tenant_id = '00000000-0000-0000-0000-0000000000a1'
    AND id = '00000000-0000-0000-0000-0000000000f6';
 
-DO $
+DO $$
 BEGIN
     BEGIN
         UPDATE journal_entries
