@@ -23,6 +23,86 @@ impl<R> ApiState<R> {
  }
 }
 
+
+pub struct SyncApiState {
+    authenticator: Arc<dyn BearerIdentityVerifier>,
+    tenant_identity: Arc<dyn TenantIdentityRepository>,
+    sync_repository: Arc<dyn SyncIngressRepository>,
+}
+
+impl SyncApiState {
+    pub fn new(
+        authenticator: Arc<dyn BearerIdentityVerifier>,
+        tenant_identity: Arc<dyn TenantIdentityRepository>,
+        sync_repository: Arc<dyn SyncIngressRepository>,
+    ) -> Self {
+        Self { authenticator, tenant_identity, sync_repository }
+    }
+}
+
+/// Authenticated device synchronization endpoints. Incoming operations remain
+/// pending validation until the server applies the matching Domain use case.
+pub fn sync_router(state: Arc<SyncApiState>) -> Router {
+    Router::new()
+        .route("/v1/tenants/:tenant_id/sync/devices/:device_id/operations", post(sync_push).get(sync_pull))
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .with_state(state)
+}
+
+async fn authenticate_sync_context(
+    state: &SyncApiState,
+    tenant_id: &str,
+    headers: &HeaderMap,
+) -> Result<accounting_application::context::AuthenticatedContext, ApiError> {
+    let token = bearer_token(headers)?;
+    let identity = state.authenticator.authenticate_bearer(token).await.map_err(|error| match error {
+        AuthenticationError::InvalidCredential => ApiError::unauthorized(),
+        AuthenticationError::VerifierUnavailable => ApiError::unavailable(),
+    })?;
+    state.tenant_identity.resolve_active_membership(identity.issuer(), identity.subject(), tenant_id)
+        .await.map_err(|_| ApiError::internal())?
+        .ok_or_else(ApiError::forbidden)
+}
+
+async fn sync_push(
+    State(state): State<Arc<SyncApiState>>,
+    Path((tenant_id, device_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(operation): Json<LocalOperationEnvelope>,
+) -> Result<Json<SyncPushResult>, ApiError> {
+    let context = authenticate_sync_context(&state, &tenant_id, &headers).await?;
+    if operation.device_id != device_id { return Err(ApiError::bad_request("device_id_mismatch")); }
+    if !state.tenant_identity.has_permission(&context, "sync.push").await.map_err(|_| ApiError::internal())? {
+        return Err(ApiError::forbidden());
+    }
+    let result = state.sync_repository.receive_operation(&context, &operation).await
+        .map_err(ApiError::from_repository)?;
+    Ok(Json(result))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncPullParams {
+    cursor: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn sync_pull(
+    State(state): State<Arc<SyncApiState>>,
+    Path((tenant_id, device_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(params): Query<SyncPullParams>,
+) -> Result<Json<SyncPullPage>, ApiError> {
+    let context = authenticate_sync_context(&state, &tenant_id, &headers).await?;
+    if !state.tenant_identity.has_permission(&context, "sync.pull").await.map_err(|_| ApiError::internal())? {
+        return Err(ApiError::forbidden());
+    }
+    let limit = params.limit.unwrap_or(200);
+    let page = state.sync_repository.pull_accepted(&context, &device_id, params.cursor.as_deref(), limit)
+        .await.map_err(ApiError::from_repository)?;
+    Ok(Json(page))
+}
+
 /// Public liveness plus tenant-scoped reporting endpoints.
 pub fn router<R>(state:Arc<ApiState<R>>)->Router where R:AccountingReadRepository+'static {
  Router::new()
@@ -88,6 +168,13 @@ impl ApiError {
  fn unavailable()->Self { Self{status:StatusCode::SERVICE_UNAVAILABLE,code:"authentication_unavailable"} }
  fn internal()->Self { Self{status:StatusCode::INTERNAL_SERVER_ERROR,code:"internal_error"} }
  fn bad_request(code:&'static str)->Self { Self{status:StatusCode::BAD_REQUEST,code} }
+ fn from_repository(error: RepositoryError) -> Self {
+  match error.code {
+   "invalid_identifier" | "invalid_sync_cursor" | "invalid_sync_limit" | "invalid_sync_operation" => Self::bad_request("invalid_sync_request"),
+   "forbidden" | "device_not_enrolled" | "invalid_device_signature" | "invalid_device_key" => Self::forbidden(),
+   _ => Self::internal(),
+  }
+ }
 }
 impl From<ApplicationError> for ApiError {
  fn from(error:ApplicationError)->Self {
