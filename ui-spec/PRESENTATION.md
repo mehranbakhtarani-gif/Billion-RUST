@@ -249,7 +249,9 @@ Use a locally bundled Persian-capable font for offline reliability (Vazirmatn is
 
 ## 9. Responsive and platform behavior
 
-Design responsive layouts for desktop, tablet and mobile, but do not assume a client platform matrix has already been selected. The underlying storage ADR treats native desktop/mobile and browser as different persistence profiles. The UI must not assume direct filesystem access or a universal SQLite database.
+The product target is a single installable PWA. Desktop, tablet and mobile sections below describe responsive layouts and interaction adaptations within supported browsers. Do not design native-only file-system, OS-keystore or SQLite assumptions into the UI. Critical fonts, icons and runtime assets must be bundled locally so the installed PWA can launch offline.
+
+**Target platform: installable PWA.** Desktop, tablet and mobile are responsive form factors of the same browser application, not separate native binaries. The PWA must launch offline after its application shell has been installed/cached. The UI must not assume direct filesystem access or a universal SQLite database. Browser persistence is IndexedDB with WebCrypto-backed encryption as specified in the storage ADR; this direction is not yet implemented.
 
 Desktop:
 - persistent navigation;
@@ -294,7 +296,7 @@ Security constraints:
 - destructive restore/recovery operations require explicit confirmation and clear consequences;
 - distinguish local persistence durability from central acceptance.
 
-The current storage ADR is Proposed and does not declare full-database encryption, browser storage, backup/restore or cross-platform offline parity implemented. Do not design a “fully encrypted backup” success state as implemented unless a real API contract exists.
+The PWA storage ADR accepts IndexedDB + WebCrypto as the browser architecture direction, but implementation is pending. It does not declare full record/metadata encryption, key lifecycle, backup/restore or production offline parity implemented. Do not design a “fully encrypted backup” success state as implemented unless a real API contract exists.
 
 ## 11. Interaction states and error handling
 
