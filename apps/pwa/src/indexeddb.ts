@@ -2,13 +2,21 @@ import { decryptRecord, encryptRecord, type EncryptedRecord, type RecordContext 
 import { validateWrappedDekEnvelope, type WrappedDekEnvelope } from "./key-envelope.js";
 import type { WorkspaceKeySessionLease } from "./key-session.js";
 
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const RECORDS_STORE = "encrypted_records";
 const KEY_ENVELOPES_STORE = "key_envelopes";
+const NONCE_STATE_STORE = "nonce_state";
+const UINT64_MAX = (1n << 64n) - 1n;
 
 interface StoredRecord {
   readonly recordId: string;
   readonly envelope: EncryptedRecord;
+}
+
+interface StoredNonceState {
+  readonly generationId: string;
+  readonly prefix: Uint8Array;
+  readonly nextCounter: string;
 }
 
 interface StoredKeyEnvelope {
@@ -92,6 +100,9 @@ export class IndexedDbLocalStore {
         }
         if (!db.objectStoreNames.contains(KEY_ENVELOPES_STORE)) {
           db.createObjectStore(KEY_ENVELOPES_STORE, { keyPath: "envelopeId" });
+        }
+        if (!db.objectStoreNames.contains(NONCE_STATE_STORE)) {
+          db.createObjectStore(NONCE_STATE_STORE, { keyPath: "generationId" });
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -266,6 +277,78 @@ export class IndexedDbLocalStore {
     const completed = transactionDone(transaction);
     transaction.objectStore(KEY_ENVELOPES_STORE).delete(envelopeId);
     await completed;
+  }
+
+  /** Creates an isolated nonce namespace. It is not yet bound to the DEK envelope/AAD. */
+  async createNonceNamespace(generationId: string): Promise<void> {
+    if (typeof generationId !== "string" || generationId.length === 0 || generationId.length > 256) {
+      throw new TypeError("generationId is required");
+    }
+    const state: StoredNonceState = {
+      generationId,
+      prefix: this.cryptoProvider.getRandomValues(new Uint8Array(4)),
+      nextCounter: "0"
+    };
+    const transaction = this.database.transaction(NONCE_STATE_STORE, "readwrite");
+    const completed = transactionDone(transaction);
+    try {
+      transaction.objectStore(NONCE_STATE_STORE).add(state);
+    } catch (error) {
+      transaction.abort();
+      throw error;
+    }
+    await completed;
+  }
+
+  /** Reserves and commits one 96-bit nonce before returning it to the caller. */
+  async allocateNonce(generationId: string): Promise<Uint8Array> {
+    if (typeof generationId !== "string" || generationId.length === 0 || generationId.length > 256) {
+      throw new TypeError("generationId is required");
+    }
+    return new Promise<Uint8Array>((resolve, reject) => {
+      const transaction = this.database.transaction(NONCE_STATE_STORE, "readwrite");
+      const store = transaction.objectStore(NONCE_STATE_STORE);
+      let allocated: Uint8Array | undefined;
+      const request = store.get(generationId) as IDBRequest<StoredNonceState | undefined>;
+      request.onsuccess = () => {
+        const state = request.result;
+        if (!state || !(state.prefix instanceof Uint8Array) || state.prefix.byteLength !== 4 ||
+            typeof state.nextCounter !== "string") {
+          try { transaction.abort(); } catch { /* already inactive */ }
+          return;
+        }
+        try {
+          if (state.nextCounter === "exhausted" || !/^(0|[1-9][0-9]*)$/.test(state.nextCounter)) {
+            throw new Error("Nonce counter is exhausted or malformed");
+          }
+          const counter = BigInt(state.nextCounter);
+          if (counter > UINT64_MAX) throw new Error("Nonce counter is exhausted");
+          allocated = new Uint8Array(12);
+          allocated.set(state.prefix, 0);
+          let value = counter;
+          for (let index = 11; index >= 4; index -= 1) {
+            allocated[index] = Number(value & 255n);
+            value >>= 8n;
+          }
+          store.put({
+            generationId,
+            prefix: state.prefix,
+            nextCounter: counter === UINT64_MAX ? "exhausted" : (counter + 1n).toString()
+          } satisfies StoredNonceState);
+        } catch {
+          try { transaction.abort(); } catch { /* already inactive */ }
+        }
+      };
+      request.onerror = () => {
+        try { transaction.abort(); } catch { /* already inactive */ }
+      };
+      transaction.oncomplete = () => {
+        if (allocated) resolve(allocated);
+        else reject(new Error("Nonce allocation failed"));
+      };
+      transaction.onabort = () => reject(transaction.error ?? new Error("Nonce allocation aborted; no nonce was issued"));
+      transaction.onerror = () => reject(transaction.error ?? new Error("Nonce allocation failed"));
+    });
   }
 
   close(): void {
