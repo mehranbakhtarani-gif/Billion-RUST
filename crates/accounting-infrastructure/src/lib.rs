@@ -1230,6 +1230,22 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                 repository_error("device_revoked", "enrolled device is no longer active")
             });
         }
+        let failed_dependency: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1
+                FROM sync_operations o
+                CROSS JOIN LATERAL jsonb_array_elements_text(o.dependencies) dependency(operation_id)
+                JOIN sync_operation_decisions outcome
+                  ON outcome.tenant_id=o.tenant_id
+                 AND outcome.operation_id=dependency.operation_id::uuid
+                WHERE o.tenant_id=$1 AND o.operation_id=$2
+                  AND outcome.disposition IN ('conflict','rejected')
+            )"
+        ).bind(tenant).bind(parse_uuid(&operation.operation_id, "operation_id")?)
+         .fetch_one(&mut *tx).await)?;
+        if failed_dependency {
+            return Err(repository_error("dependency_failed", "a prerequisite synchronization operation was not accepted"));
+        }
         let chart = load_chart(&mut tx, tenant, false).await?;
         let fiscal_period = load_validation_period(&mut tx, tenant, fiscal_year).await?;
         let rows = database(sqlx::query(
