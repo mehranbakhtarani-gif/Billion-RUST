@@ -1,4 +1,4 @@
-import { encryptRecord, type EncryptedRecord } from "./crypto.js";
+import { decryptRecord, encryptRecord, type EncryptedRecord, type RecordContext } from "./crypto.js";
 import type { WrappedDekEnvelope } from "./key-envelope.js";
 import type { WorkspaceKeySession } from "./key-session.js";
 
@@ -152,6 +152,22 @@ export class IndexedDbLocalStore {
     );
     await completed;
     return stored?.envelope;
+  }
+
+  /**
+   * Reads and decrypts one record under the current workspace session.
+   * The encrypted envelope is fetched first; the key is acquired only for
+   * the WebCrypto operation and a lock invalidates any late result.
+   */
+  async readDecryptedWithSession(
+    session: WorkspaceKeySession,
+    context: RecordContext
+  ): Promise<Uint8Array | undefined> {
+    const envelope = await this.read(context.recordId);
+    if (!envelope) return undefined;
+    return session.withKey((key) =>
+      decryptRecord(key, context, envelope, this.cryptoProvider)
+    );
   }
 
   async readAll(): Promise<readonly StoredRecord[]> {
