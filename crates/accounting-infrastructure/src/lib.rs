@@ -58,6 +58,33 @@ fn parse_i128_numeric(value: &str, field: &str) -> Result<i128, RepositoryError>
     })
 }
 
+async fn append_audit_event(
+    tx: &mut Transaction<'static, Postgres>,
+    tenant_id: Uuid,
+    actor_id: Option<Uuid>,
+    action_key: &str,
+    aggregate_type: &str,
+    aggregate_id: Uuid,
+    correlation_id: Option<Uuid>,
+    metadata: serde_json::Value,
+) -> Result<(), RepositoryError> {
+    database(sqlx::query(
+        "INSERT INTO audit_events
+         (tenant_id, id, actor_user_id, action_key, aggregate_type, aggregate_id, correlation_id, metadata)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)"
+    )
+    .bind(tenant_id)
+    .bind(Uuid::new_v4())
+    .bind(actor_id)
+    .bind(action_key)
+    .bind(aggregate_type)
+    .bind(aggregate_id)
+    .bind(correlation_id)
+    .bind(metadata)
+    .execute(&mut **tx).await)?;
+    Ok(())
+}
+
 fn date_from_key(value: i32) -> Result<JalaliDate, RepositoryError> {
     if value <= 0 { return Err(repository_error("invalid_date", "Jalali date key is not positive")); }
     JalaliDate::new((value / 10_000) as u16, ((value / 100) % 100) as u8, (value % 100) as u8)
@@ -719,6 +746,18 @@ impl SyncIngressRepository for PgAccountingStore {
              (tenant_id, operation_id, disposition, response_code, response_body)
              VALUES ($1,$2,'pending_validation','awaiting_domain_validation',jsonb_build_object('server_sequence',$3::bigint))"
         ).bind(tenant).bind(operation_id).bind(sequence).execute(&mut *tx).await)?;
+        append_audit_event(
+            &mut tx, tenant, Some(actor), "sync.operation_received",
+            "sync_operation", operation_id, Some(operation_id),
+            serde_json::json!({
+                "device_id": device.to_string(),
+                "aggregate_type": operation.aggregate_type,
+                "aggregate_id": operation.aggregate_id,
+                "aggregate_revision": operation.aggregate_revision,
+                "server_sequence": sequence,
+                "disposition": "pending_validation"
+            }),
+        ).await?;
         database(tx.commit().await)?;
 
         Ok(SyncPushResult {
@@ -841,6 +880,11 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
              RETURNING floor(extract(epoch from expires_at))::bigint"
         ).bind(tenant).bind(challenge_id).bind(actor).bind(device).bind(&nonce)
          .fetch_one(&mut *tx).await)?;
+        append_audit_event(
+            &mut tx, tenant, Some(actor), "device.enrollment_challenge_created",
+            "device", device, Some(challenge_id),
+            serde_json::json!({"challenge_id": challenge_id.to_string(), "expires_at_unix": expires_at}),
+        ).await?;
         database(tx.commit().await)?;
         Ok(DeviceEnrollmentChallenge {
             challenge_id: challenge_id.to_string(),
@@ -910,6 +954,11 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
         ).bind(tenant).bind(challenge_id).execute(&mut *tx).await)?;
         let enrolled_at: i64 = database(sqlx::query_scalar("SELECT floor(extract(epoch from now()))::bigint")
             .fetch_one(&mut *tx).await)?;
+        append_audit_event(
+            &mut tx, tenant, Some(actor), "device.enrolled",
+            "device", device, Some(challenge_id),
+            serde_json::json!({"label": request.label.trim(), "enrolled_at_unix": enrolled_at}),
+        ).await?;
         database(tx.commit().await)?;
         Ok(EnrolledDevice {
             device_id: device.to_string(),
@@ -945,6 +994,11 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
         if updated.rows_affected() != 1 {
             return Err(repository_error("device_not_found", "active enrolled device was not found"));
         }
+        append_audit_event(
+            &mut tx, tenant, Some(actor), "device.revoked",
+            "device", device, None,
+            serde_json::json!({"revoked": true}),
+        ).await?;
         database(tx.commit().await)
     }
 }
