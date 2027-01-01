@@ -62,11 +62,20 @@ mod wasm_api {
     /// The returned bytes must be imported into WebCrypto; clear the JS-side
     /// Uint8Array on a best-effort basis after key import.
     #[wasm_bindgen]
-    pub fn derive_kek_bytes(password: &[u8], salt: &[u8]) -> Result<Vec<u8>, JsValue> {
-        let key = derive_kek(password, salt)
+    pub fn derive_kek_bytes(
+        password: Vec<u8>,
+        salt: &[u8],
+    ) -> Result<js_sys::Uint8Array, JsValue> {
+        // wasm-bindgen copies the caller's password bytes into WASM memory.
+        // Own and zeroize that copy before returning to JavaScript.
+        let password = zeroize::Zeroizing::new(password);
+        let key = derive_kek(&password, salt)
             .map_err(|_| JsValue::from_str("key_derivation_failed"))?;
-        let mut output = Vec::with_capacity(OUTPUT_LEN);
-        output.extend_from_slice(&*key);
+
+        // Copy only into a JS-owned typed array; the Rust key buffer is then
+        // zeroized by Zeroizing when this function returns.
+        let output = js_sys::Uint8Array::new_with_length(OUTPUT_LEN as u32);
+        output.copy_from(&key[..]);
         Ok(output)
     }
 }
