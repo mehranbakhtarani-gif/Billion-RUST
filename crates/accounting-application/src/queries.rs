@@ -1,4 +1,4 @@
-use accounting_domain::{compute_trial_balance, date::JalaliDate, financial_statements::FinancialStatementError, ledger::{ClosingEntryPolicy, DraftPolicy, LedgerEntry, LedgerError, TrialBalanceQuery}, money::Currency, subsidiary_reconciliation::SubsidiaryReconciliationError, validation::ValidationError};
+use accounting_domain::{compute_trial_balance, date::JalaliDate, financial_statements::FinancialStatementError, ledger::{ClosingEntryPolicy, DraftPolicy, LedgerEntry, LedgerError, TrialBalanceQuery}, money::{Currency, Money}, subsidiary_reconciliation::SubsidiaryReconciliationError, validation::ValidationError};
 use crate::{context::AuthenticatedContext, dto::TrialBalanceReportDto, ports::{AccountingReadRepository, AuthorizationError, RepositoryError}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -6,9 +6,28 @@ pub struct TrialBalanceRequest {
     pub date_from: JalaliDate, pub date_to: JalaliDate, pub currency: Currency, pub scale: u8,
     pub include_drafts: bool, pub include_closing_entries: bool,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrialBalanceRequestError { InvalidDate, InvalidCurrency, InvalidScale }
+
 impl TrialBalanceRequest {
     pub fn new(date_from: JalaliDate, date_to: JalaliDate, currency: Currency, scale: u8) -> Self {
         Self { date_from, date_to, currency, scale, include_drafts: false, include_closing_entries: false }
+    }
+
+    /// Parse transport-neutral primitive inputs into the authoritative application query.
+    /// Domain value objects remain inside Application rather than leaking into HTTP handlers.
+    pub fn from_strings(
+        date_from: &str,
+        date_to: &str,
+        currency: &str,
+        scale: Option<u8>,
+    ) -> Result<Self, TrialBalanceRequestError> {
+        let date_from = JalaliDate::parse(date_from).map_err(|_| TrialBalanceRequestError::InvalidDate)?;
+        let date_to = JalaliDate::parse(date_to).map_err(|_| TrialBalanceRequestError::InvalidDate)?;
+        let currency = currency.parse::<Currency>().map_err(|_| TrialBalanceRequestError::InvalidCurrency)?;
+        let scale = scale.unwrap_or_else(|| currency.default_scale());
+        if scale > Money::MAX_SCALE { return Err(TrialBalanceRequestError::InvalidScale); }
+        Ok(Self::new(date_from, date_to, currency, scale))
     }
 }
 
