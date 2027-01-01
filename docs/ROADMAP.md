@@ -3,11 +3,12 @@
 > **هدف این فایل:** مرجع واحد برای ثبت کارهای انجام‌شده، کارهای نیمه‌تمام و مسیر باقی‌مانده پروژه. این فایل باید در هر مرحله توسعه به‌روزرسانی شود؛ وضعیت‌ها بر اساس کد، تست و شواهد مخزن تعیین می‌شوند، نه صرفاً برنامه یا سند طراحی.
 
 - آخرین بازبینی: 2027-01-01
+- آخرین اعتبارسنجی مرحله ۳۲: PWA CI شماره [53185979108](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53185979108) و Rust CI شماره [53185979208](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53185979208) روی commit `1f608c7cb144561e6a197e7db9189c7560d67e82` موفق شدند.
 - آخرین اصلاح امنیتی: envelope کلید DEK پیش از اجرای KDF اعتبارسنجی می‌شود؛ تست تضمین می‌کند envelope خراب باعث اجرای KDF نمی‌شود. تست race خواندن IndexedDB نیز هم لغو تراکنش و هم invalidation نشست را به‌عنوان شکست امن می‌پذیرد.
 - آخرین اصلاح CI مرورگری: اجرای PWA شماره [53175123973](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175123973) موفق شد؛ شامل build ماژول KDF مرورگر، TypeScript check، تست‌های Vitest، تست‌های Playwright/Chromium و Vite build. اجرای Rust شماره [53175179111](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175179111) نیز موفق شد؛ شامل fmt، workspace tests، Clippy با warnings-as-errors و بررسی‌های PostgreSQL.
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- آخرین HEAD مستندشده شاخه کاری: `cdbed1fd102929d7e14a138e171833d5edb9086f`؛ وضعیت branch/PR باید پیش از هر تغییر بعدی دوباره fetch شود.
+- آخرین HEAD مستندشده شاخه کاری: `1f608c7cb144561e6a197e7db9189c7560d67e82`؛ وضعیت branch/PR باید پیش از هر تغییر بعدی دوباره fetch شود.
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
@@ -547,7 +548,8 @@
 - [x] گسترش harness مرورگر برای بازکردن مجدد نشست با DEK غیرقابل‌استخراج و مشاهدهٔ وضعیت واقعی هر tab.
 - [x] افزودن تست Chromium برای lock بین‌تبری، unlock محلی پس از lock و انتشار lock بعدی به تمام تب‌ها.
 - [x] افزودن تست Chromium برای ابطال یک عملیات محافظت‌شدهٔ درحال‌اجرا پس از دریافت lock از تب دیگر.
-- [ ] اجرای TypeScript check، unit tests، تست‌های Chromium و build روی HEAD این مرحله؛ تا اعلام نتیجهٔ GitHub Actions این تست‌ها CI-validated محسوب نمی‌شوند.
+- [x] اجرای PWA CI شامل TypeScript check، unit tests، تست‌های Chromium و build روی commit `1f608c7cb144561e6a197e7db9189c7560d67e82` موفق شد؛ Run [53185979108](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53185979108).
+- [x] اجرای Rust CI روی همین commit موفق شد؛ Run [53185979208](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53185979208).
 - [ ] تست tab suspend/crash و تضمین‌های محدودیت تحویل BroadcastChannel؛ تست حاضر فقط تب‌های فعال و same-origin را پوشش می‌دهد.
 - [ ] اتصال به logout، تغییر tenant/workspace و bootstrap برنامهٔ میزبان پس از ایجاد واقعی آن‌ها.
 - UI محصول تغییری ندارد؛ harness فقط ابزار تست است و `ui-spec/PRESENTATION.md` بدون تغییر می‌ماند.
