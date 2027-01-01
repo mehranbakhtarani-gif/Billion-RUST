@@ -148,11 +148,12 @@ Implemented in the target branch:
 - Application-owned local-first operation and synchronization contracts, including explicit local/central states, immutable operation envelopes, push/pull cursors, result dispositions, and a transport-independent coordinator.
 - A SQLite local-store adapter with atomic aggregate-revision + outbox commits, idempotent same-operation replay, monotonic revision checks, append-only revision rows, transactional pull-page application, and durable cursor advancement.
 - AES-256-GCM payload encryption with tenant/device/operation binding; no insecure fallback algorithm.
+- Argon2id-derived per-device key-encryption keys wrap the tenant workspace DEK; wrapped-key envelopes bind tenant and device and verify a SHA-256 key fingerprint.
 - Server-signed offline authorization verification using Ed25519, exact tenant/actor/device binding, permission/command/data-scope claims, and validity-window checks.
 - PostgreSQL schema for enrolled devices, append-only sync operations, immutable operation outcomes, tenant RLS, and runtime-role least-privilege grants.
 
 Still required before these three layers can be declared complete:
-- Platform secure-keystore adapters and key lifecycle: workspace data-key creation, per-device wrapping/unwrapping, passcode/biometric unlock, recovery/rotation/revocation, and encrypted backup/restore.
+- Platform secure-keystore integration for device signing secrets; key lifecycle still needs passcode/biometric UX, recovery-key escrow/export, rotation/revocation and encrypted backup/restore.
 - Device enrollment/revocation endpoints, device proof-of-possession signatures, and server-side device authorization.
 - Authenticated HTTP push/pull endpoints and PostgreSQL repository implementation, including idempotent duplicate handling, payload-hash mismatch rejection, dependency ordering, server cursors, retry/backoff, and audit.
 - Server-side decryption/validation boundary for synchronized business commands. Local-at-rest ciphertext must be decrypted only through an approved tenant-key provider; the server must then re-run Application/Domain invariants before central acceptance. Opaque encrypted payloads must never be blindly treated as posted accounting entries.
