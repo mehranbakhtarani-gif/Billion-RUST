@@ -115,6 +115,15 @@ impl SyncValidationRepository for PayloadInjectingRepository {
         self.inner.load_authoritative_context(operation, fiscal_year).await
     }
 
+    async fn defer_retry(
+        &self,
+        worker_id: &str,
+        operation: &PendingSyncOperation,
+        error_code: &str,
+    ) -> Result<(), RepositoryError> {
+        self.inner.defer_retry(worker_id, operation, error_code).await
+    }
+
     async fn finalize_operation(
         &self,
         worker_id: &str,
