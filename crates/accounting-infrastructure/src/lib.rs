@@ -2,7 +2,7 @@
 //! All operations establish transaction-local tenant scope before touching tenant data.
 
 pub mod kms;
-pub use kms::{KmsBackedTenantPayloadDecryptor, TenantDataKeyUnwrapper, TenantKeyUnwrapError};
+pub use kms::{KmsBackedTenantPayloadDecryptor, KmsKeyUnwrapper, PgTenantDataKeyUnwrapper, TenantDataKeyUnwrapper, TenantKeyUnwrapError};
 
 pub mod oidc;
 #[rustfmt::skip]
