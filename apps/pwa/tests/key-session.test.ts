@@ -55,6 +55,34 @@ describe("workspace key session", () => {
     await expect(session.withKey(() => undefined)).rejects.toThrow("locked");
   });
 
+  it("aborts active key leases as soon as a new unlock begins", async () => {
+    const passphrase = new TextEncoder().encode("unlock-invalidates-lease");
+    const created = await createWorkspaceKey(passphrase, context, testKdf);
+    const session = new WorkspaceKeySession();
+    session.activate(created.key);
+
+    let signal!: AbortSignal;
+    let finish!: (value: string) => void;
+    const lease = session.withKey((_key, operationSignal) => {
+      signal = operationSignal;
+      return new Promise<string>((resolve) => { finish = resolve; });
+    });
+    let resolveKdf!: (key: CryptoKey) => void;
+    const delayedKdf: KdfKeyDeriver = {
+      deriveKey: () => new Promise<CryptoKey>((resolve) => { resolveKdf = resolve; })
+    };
+
+    const unlocking = session.unlock(passphrase, context, created.envelope, delayedKdf);
+    expect(session.state).toBe("unlocking");
+    expect(signal.aborted).toBe(true);
+    finish("must-not-be-accepted");
+    await expect(lease).rejects.toThrow("invalidated");
+
+    resolveKdf(await testKdf.deriveKey(passphrase, created.envelope.salt));
+    await unlocking;
+    expect(session.state).toBe("unlocked");
+  });
+
   it("makes the latest unlock authoritative when unlock requests overlap", async () => {
     const passphrase = new TextEncoder().encode("session-overlap-passphrase");
     const created = await createWorkspaceKey(passphrase, context, testKdf);
