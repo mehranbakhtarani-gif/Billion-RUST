@@ -15,3 +15,11 @@ export {
   type KdfDeriveRequest,
   type KdfWorkerResponse
 } from "./kdf-worker-protocol.js";
+
+export {
+  createWrappedDek,
+  unwrapDek,
+  type CreatedDekEnvelope,
+  type KeyEnvelopeContext,
+  type WrappedDekEnvelope
+} from "./key-envelope.js";
