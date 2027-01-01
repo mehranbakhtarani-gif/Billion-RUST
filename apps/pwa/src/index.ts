@@ -19,6 +19,7 @@ export {
 export {
   createWrappedDek,
   unwrapDek,
+  rewrapWrappedDek,
   validateWrappedDekEnvelope,
   type CreatedDekEnvelope,
   type KeyEnvelopeContext,
@@ -28,6 +29,7 @@ export {
 export {
   createWorkspaceKey,
   unlockWorkspaceKey,
+  rewrapWorkspaceKey,
   type CreatedWorkspaceKey,
   type KdfKeyDeriver
 } from "./key-vault.js";
