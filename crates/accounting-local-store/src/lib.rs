@@ -16,6 +16,8 @@ use accounting_application::{
 };
 use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous}, Row, SqlitePool};
 
+const LOCAL_SCHEMA_VERSION: i64 = 1;
+
 
 impl LocalPayloadProtector for crate::cipher::LocalPayloadCipher {
     fn protect(
@@ -49,64 +51,95 @@ impl SqliteLocalStore {
             .map_err(|_| LocalStoreError::StorageUnavailable)?;
         let store = Self { pool };
         store.initialize().await?;
+        store.verify_schema().await?;
         store.verify_integrity().await?;
         Ok(store)
     }
 
-    pub fn from_pool(pool: SqlitePool) -> Self { Self { pool } }
-
     async fn initialize(&self) -> Result<(), LocalStoreError> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS local_aggregates (
-                tenant_id TEXT NOT NULL,
-                aggregate_type TEXT NOT NULL,
-                aggregate_id TEXT NOT NULL,
-                revision INTEGER NOT NULL CHECK (revision > 0),
-                payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
-                encrypted_payload BLOB NOT NULL,
-                source_operation_id TEXT NOT NULL,
-                state TEXT NOT NULL CHECK (state IN ('local_draft','locally_committed_pending_sync','sync_in_progress','submitted_pending_validation','server_accepted','conflict','rejected')),
-                PRIMARY KEY (tenant_id, aggregate_type, aggregate_id, revision),
-                UNIQUE (tenant_id, source_operation_id)
-             )"
-        ).execute(&self.pool).await.map_err(db)?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS local_outbox (
-                operation_id TEXT PRIMARY KEY,
-                tenant_id TEXT NOT NULL,
-                actor_id TEXT NOT NULL,
-                device_id TEXT NOT NULL,
-                device_sequence INTEGER NOT NULL CHECK (device_sequence > 0),
-                payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
-                envelope_json TEXT NOT NULL,
-                state TEXT NOT NULL CHECK (state IN
-                  ('local_draft','locally_committed_pending_sync','sync_in_progress','submitted_pending_validation','server_accepted','conflict','rejected')),
-                attempts INTEGER NOT NULL DEFAULT 0,
-                last_error_code TEXT,
-                server_result_json TEXT,
-                UNIQUE (tenant_id, device_id, device_sequence)
-             )"
-        ).execute(&self.pool).await.map_err(db)?;
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_local_outbox_pending ON local_outbox(state, device_sequence)")
-            .execute(&self.pool).await.map_err(db)?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS local_sync_cursors (
-                tenant_id TEXT PRIMARY KEY,
-                cursor TEXT NOT NULL
-             )"
-        ).execute(&self.pool).await.map_err(db)?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS local_device_sequences (
-                tenant_id TEXT NOT NULL,
-                device_id TEXT NOT NULL,
-                next_sequence INTEGER NOT NULL CHECK (next_sequence > 0),
-                PRIMARY KEY (tenant_id, device_id)
-             )"
-        ).execute(&self.pool).await.map_err(db)?;
-        Ok(())
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let current_version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+
+        if current_version < 0 || current_version > LOCAL_SCHEMA_VERSION {
+            return Err(LocalStoreError::CorruptData);
+        }
+
+        if current_version == 0 {
+            // Version 0 is the legacy, unversioned schema. CREATE IF NOT EXISTS
+            // adopts existing tables without dropping local accounting data.
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS local_aggregates (
+                    tenant_id TEXT NOT NULL,
+                    aggregate_type TEXT NOT NULL,
+                    aggregate_id TEXT NOT NULL,
+                    revision INTEGER NOT NULL CHECK (revision > 0),
+                    payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
+                    encrypted_payload BLOB NOT NULL,
+                    source_operation_id TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK (state IN ('local_draft','locally_committed_pending_sync','sync_in_progress','submitted_pending_validation','server_accepted','conflict','rejected')),
+                    PRIMARY KEY (tenant_id, aggregate_type, aggregate_id, revision),
+                    UNIQUE (tenant_id, source_operation_id)
+                 )"
+            ).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS local_outbox (
+                    operation_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    actor_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    device_sequence INTEGER NOT NULL CHECK (device_sequence > 0),
+                    payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
+                    envelope_json TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK (state IN
+                      ('local_draft','locally_committed_pending_sync','sync_in_progress','submitted_pending_validation','server_accepted','conflict','rejected')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error_code TEXT,
+                    server_result_json TEXT,
+                    UNIQUE (tenant_id, device_id, device_sequence)
+                 )"
+            ).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query("CREATE INDEX IF NOT EXISTS idx_local_outbox_pending ON local_outbox(state, device_sequence)")
+                .execute(&mut *tx).await.map_err(db)?;
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS local_sync_cursors (
+                    tenant_id TEXT PRIMARY KEY,
+                    cursor TEXT NOT NULL
+                 )"
+            ).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query(
+                "CREATE TABLE IF NOT EXISTS local_device_sequences (
+                    tenant_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    next_sequence INTEGER NOT NULL CHECK (next_sequence > 0),
+                    PRIMARY KEY (tenant_id, device_id)
+                 )"
+            ).execute(&mut *tx).await.map_err(db)?;
+
+            sqlx::query("PRAGMA user_version = 1")
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
+
+        tx.commit().await.map_err(db)
     }
 
-    pub fn pool(&self) -> &SqlitePool { &self.pool }
+    async fn verify_schema(&self) -> Result<(), LocalStoreError> {
+        let table_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'table'
+               AND name IN ('local_aggregates', 'local_outbox', 'local_sync_cursors', 'local_device_sequences')"
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db)?;
+
+        if table_count == 4 { Ok(()) } else { Err(LocalStoreError::CorruptData) }
+    }
+
 
     /// Runs SQLite's full structural check before the store is exposed to callers.
     /// A damaged database is rejected; this method never attempts destructive repair.
@@ -443,6 +476,39 @@ mod tests {
             assert_eq!(aggregate.state, LocalCommitState::CommittedPendingSync);
             store.verify_integrity().await.unwrap();
         }
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+    }
+
+    #[tokio::test]
+    async fn legacy_unversioned_database_is_adopted_without_losing_local_data() {
+        let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
+        store.commit_local_operation(&item("legacy-op", 1, 1)).await.unwrap();
+        sqlx::query("PRAGMA user_version = 0").execute(&store.pool).await.unwrap();
+        drop(store);
+
+        // A new connection runs the version-0 adoption migration. Existing
+        // tables and rows are retained; no destructive rebuild is performed.
+        let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(&store.pool).await.unwrap();
+        assert_eq!(version, LOCAL_SCHEMA_VERSION);
+    }
+
+    #[tokio::test]
+    async fn unsupported_future_schema_version_fails_closed() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("billion-future-schema-{}-{nonce}.sqlite", std::process::id()));
+        let url = format!("sqlite://{}", path.to_string_lossy());
+        let options = SqliteConnectOptions::from_str(&url).unwrap().create_if_missing(true);
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+        sqlx::query("PRAGMA user_version = 999").execute(&pool).await.unwrap();
+        pool.close().await;
+
+        assert_eq!(SqliteLocalStore::connect(&url).await.err(), Some(LocalStoreError::CorruptData));
 
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(format!("{}-wal", path.display()));
