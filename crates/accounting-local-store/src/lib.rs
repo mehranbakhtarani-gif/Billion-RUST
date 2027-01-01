@@ -323,6 +323,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn offline_drafts_are_durable_and_device_sequences_are_monotonic() {
+        let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
+        assert_eq!(store.allocate_device_sequence("tenant", "device").await.unwrap(), 1);
+        assert_eq!(store.allocate_device_sequence("tenant", "device").await.unwrap(), 2);
+        let draft = item("draft-op", 1, 3).envelope;
+        store.save_local_draft(&draft).await.unwrap();
+        let latest = store.load_latest_aggregate("tenant", "journal", "j-1").await.unwrap().unwrap();
+        assert_eq!(latest.revision, 1);
+        assert_eq!(latest.encrypted_payload, vec![9, 8, 7]);
+        assert_eq!(store.pending_outbox(10).await.unwrap().len(), 0);
+    }
+
+    #[tokio::test]
     async fn sequence_is_unique_and_pull_cursor_advances_with_page() {
         let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
         store.commit_local_operation(&item("op-1", 1, 1)).await.unwrap();
