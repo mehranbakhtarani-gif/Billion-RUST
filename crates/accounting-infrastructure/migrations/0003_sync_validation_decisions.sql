@@ -19,7 +19,6 @@ CREATE TABLE sync_operation_decisions (
     )
 );
 
-CREATE SEQUENCE sync_accepted_sequence;
 ALTER TABLE sync_operations DROP COLUMN accepted_sequence;
 
 CREATE INDEX sync_operation_decisions_pull_idx
