@@ -1,5 +1,5 @@
-use accounting_domain::{compute_trial_balance, date::JalaliDate, financial_statements::FinancialStatementError, ledger::{ClosingEntryPolicy, DraftPolicy, LedgerEntry, LedgerError, TrialBalanceQuery}, money::Currency, subsidiary_reconciliation::SubsidiaryReconciliationError};
-use crate::{dto::TrialBalanceReportDto, ports::{AccountingReadRepository, RepositoryError}};
+use accounting_domain::{compute_trial_balance, date::JalaliDate, financial_statements::FinancialStatementError, ledger::{ClosingEntryPolicy, DraftPolicy, LedgerEntry, LedgerError, TrialBalanceQuery}, money::Currency, subsidiary_reconciliation::SubsidiaryReconciliationError, validation::ValidationError};
+use crate::{dto::TrialBalanceReportDto, ports::{AccountingReadRepository, AuthorizationError, RepositoryError}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrialBalanceRequest {
@@ -13,7 +13,18 @@ impl TrialBalanceRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApplicationError { Repository(RepositoryError), InvalidRequest(LedgerError), Domain(LedgerError), FinancialStatements(FinancialStatementError), PartyAttribution(SubsidiaryReconciliationError) }
+pub enum ApplicationError {
+    Repository(RepositoryError),
+    Authorization(AuthorizationError),
+    InvalidRequest(LedgerError),
+    Domain(LedgerError),
+    FinancialStatements(FinancialStatementError),
+    PartyAttribution(SubsidiaryReconciliationError),
+    InvalidCommand { field: &'static str },
+    JournalNotFound { journal_id: String },
+    JournalAlreadyPosted { journal_id: String },
+    PostingValidation(Vec<ValidationError>),
+}
 impl From<RepositoryError> for ApplicationError { fn from(value: RepositoryError) -> Self { Self::Repository(value) } }
 
 /// Read-only query use cases. This service is independent of database, transport and UI.
