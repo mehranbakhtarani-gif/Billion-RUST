@@ -144,6 +144,20 @@ mod tests {
 
     #[async_trait::async_trait]
     impl JournalPostingTransaction for MemoryTransaction {
+        async fn claim_idempotency(&mut self, _operation: &str, key: &str, request_hash: &[u8; 32]) -> Result<IdempotencyClaim, IdempotencyError> {
+            if let Some((existing_hash, response)) = self.idempotency.get(key) {
+                if existing_hash != request_hash { return Err(IdempotencyError::KeyConflict); }
+                return response.clone().map(IdempotencyClaim::Replay).ok_or(IdempotencyError::InProgress);
+            }
+            self.idempotency.insert(key.to_owned(), (*request_hash, None));
+            Ok(IdempotencyClaim::Acquired)
+        }
+        async fn complete_idempotency(&mut self, _operation: &str, key: &str, request_hash: &[u8; 32], result: &JournalPostingResultDto) -> Result<(), RepositoryError> {
+            let Some((stored_hash, response)) = self.idempotency.get_mut(key) else { return Err(RepositoryError::new("idempotency_claim_missing", "claim does not exist")); };
+            if stored_hash != request_hash || response.is_some() { return Err(RepositoryError::new("idempotency_claim_invalid", "claim cannot be completed")); }
+            *response = Some(result.clone());
+            Ok(())
+        }
         async fn authorize_posting(&mut self, _actor_id: &str, _journal_id: &str) -> Result<(), crate::ports::AuthorizationError> { Ok(()) }
         async fn load_journal_for_update(&mut self, id: &str) -> Result<Option<JournalEntry>, RepositoryError> {
             Ok((self.journal.id == id).then(|| self.journal.clone()))
@@ -158,7 +172,8 @@ mod tests {
             self.journal = journal.clone(); Ok(())
         }
         async fn commit(self: Box<Self>) -> Result<(), RepositoryError> {
-            *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone();\n            *self.idempotency_store.lock().expect("memory idempotency mutex poisoned") = self.idempotency.clone(); Ok(())
+            *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone();
+            *self.idempotency_store.lock().expect("memory idempotency mutex poisoned") = self.idempotency.clone(); Ok(())
         }
         async fn rollback(self: Box<Self>) -> Result<(), RepositoryError> { Ok(()) }
     }
@@ -167,7 +182,8 @@ mod tests {
     impl AccountingUnitOfWork for MemoryUnitOfWork {
         async fn begin_transaction(&self, _context: &AuthenticatedContext) -> Result<Box<dyn JournalPostingTransaction>, RepositoryError> {
             let journal = self.journal.lock().expect("memory store mutex poisoned").clone();
-            let idempotency = self.idempotency.lock().expect("memory idempotency mutex poisoned").clone();\n            Ok(Box::new(MemoryTransaction { journal, store: Arc::clone(&self.journal), idempotency, idempotency_store: Arc::clone(&self.idempotency), chart: self.chart.clone(), period: self.period }))
+            let idempotency = self.idempotency.lock().expect("memory idempotency mutex poisoned").clone();
+            Ok(Box::new(MemoryTransaction { journal, store: Arc::clone(&self.journal), idempotency, idempotency_store: Arc::clone(&self.idempotency), chart: self.chart.clone(), period: self.period }))
         }
     }
 
