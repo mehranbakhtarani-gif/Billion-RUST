@@ -123,4 +123,29 @@ describe("workspace key lifecycle orchestration", () => {
     await expect(createWorkspaceKey(new Uint8Array(), context, testKdf)).rejects.toThrow("1 to 1024");
     await expect(createWorkspaceKey(new Uint8Array(1025), context, testKdf)).rejects.toThrow("1 to 1024");
   });
+
+  it("rewraps a v2 envelope without changing its authenticated generation descriptor", async () => {
+    const { createKeyGenerationDescriptor } = await import("../src/key-envelope.js");
+    const currentPassphrase = new TextEncoder().encode("current-v2-passphrase");
+    const nextPassphrase = new TextEncoder().encode("next-v2-passphrase");
+    const generation = createKeyGenerationDescriptor(crypto);
+    const created = await (await import("../src/key-vault.js")).createWorkspaceKeyV2(
+      currentPassphrase, context, generation, testKdf
+    );
+    const rewrapped = await rewrapWorkspaceKey(
+      currentPassphrase, nextPassphrase, context, created.envelope, testKdf
+    );
+
+    expect(rewrapped.version).toBe(2);
+    if (rewrapped.version !== 2) throw new Error("Expected v2 envelope");
+    expect(rewrapped.generation.generationId).toBe(generation.generationId);
+    expect(rewrapped.generation.noncePrefix).toEqual(generation.noncePrefix);
+    const restored = await unlockWorkspaceKey(nextPassphrase, context, rewrapped, testKdf);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode("same-dek-after-v2-rewrap");
+    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, created.key, plaintext);
+    const recovered = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, restored, ciphertext);
+    expect(new TextDecoder().decode(recovered)).toBe("same-dek-after-v2-rewrap");
+  });
+
 });
