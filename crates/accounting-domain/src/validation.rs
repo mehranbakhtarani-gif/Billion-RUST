@@ -39,4 +39,13 @@ pub fn validate_for_posting(entry:&JournalEntry,chart:&ChartOfAccounts,period:&F
  #[test]fn accepts_balanced_known_accounts(){let e=entry(vec![line("11","1000","0",Some("p1")),line("2","0","1000",None)]);assert!(validate_for_posting(&e,&chart(),&FiscalPeriod::new(1404,None),PostingPolicy::default()).is_empty())}
  #[test]fn rejects_unknown_party_and_imbalance(){let e=entry(vec![line("11","1000","0",None),line("999","0","0",None),line("2","0","900",None)]);let es=validate_for_posting(&e,&chart(),&FiscalPeriod::new(1404,None),PostingPolicy{require_party_dimensions:true,drafts_may_be_posted:true});assert!(es.iter().any(|e|matches!(e,ValidationError::UnknownOrInactiveAccount{..})));assert!(es.iter().any(|e|matches!(e,ValidationError::MissingParty{..})));assert!(es.iter().any(|e|matches!(e,ValidationError::Unbalanced{..})))}
  #[test]fn rejects_lock_zero_and_dual_side(){let d=JalaliDate::new(1404,9,15).unwrap();let e=entry(vec![line("11","10","10",Some("p")),line("2","0","0",None)]);let es=validate_for_posting(&e,&chart(),&FiscalPeriod::new(1404,Some(d)),PostingPolicy::default());assert!(es.contains(&ValidationError::LockedPeriod));assert!(es.iter().any(|e|matches!(e,ValidationError::BothSidesPopulated{..})));assert!(es.iter().any(|e|matches!(e,ValidationError::ZeroLine{..})))}
+ #[test]fn rejects_mixed_currency_and_disallowed_drafts(){
+  let mut e=entry(vec![line("11","10","0",Some("p")),line("2","0","10",None)]);
+  e.lines[1].credit=Money::parse("10.00",Currency::Usd,2).unwrap();
+  let errors=validate_for_posting(&e,&chart(),&FiscalPeriod::new(1404,None),
+   PostingPolicy{require_party_dimensions:false,drafts_may_be_posted:false});
+  assert!(errors.contains(&ValidationError::DraftCannotBePosted));
+  assert!(errors.iter().any(|e|matches!(e,ValidationError::CurrencyOrScaleMismatch{line:2})));
+ }
+
 }
