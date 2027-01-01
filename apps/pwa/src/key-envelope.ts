@@ -145,3 +145,65 @@ export async function unwrapDek(
     rawDek?.fill(0);
   }
 }
+
+
+/**
+ * Rewraps the existing DEK under a new KEK. The DEK is only transiently
+ * present as plaintext inside this function and is never returned to callers.
+ */
+export async function rewrapWrappedDek(
+  oldKek: CryptoKey,
+  newKek: CryptoKey,
+  context: KeyEnvelopeContext,
+  envelope: WrappedDekEnvelope,
+  newSalt: Uint8Array,
+  cryptoProvider: Crypto = globalThis.crypto
+): Promise<WrappedDekEnvelope> {
+  assertKek(oldKek);
+  assertKek(newKek);
+  validateWrappedDekEnvelope(envelope);
+  if (!(newSalt instanceof Uint8Array) || newSalt.byteLength !== SALT_BYTES ||
+      newSalt.every((value, index) => value === envelope.salt[index])) {
+    throw new TypeError("A fresh 16-byte KDF salt is required");
+  }
+
+  let rawDek: Uint8Array | undefined;
+  try {
+    const plaintext = await cryptoProvider.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: envelope.nonce,
+        additionalData: aad(context),
+        tagLength: TAG_BITS
+      },
+      oldKek,
+      envelope.ciphertext
+    );
+    rawDek = new Uint8Array(plaintext);
+    if (rawDek.byteLength !== 32) throw new Error("Invalid DEK length");
+
+    let nonce = cryptoProvider.getRandomValues(new Uint8Array(NONCE_BYTES));
+    while (nonce.every((value, index) => value === envelope.nonce[index])) {
+      nonce = cryptoProvider.getRandomValues(new Uint8Array(NONCE_BYTES));
+    }
+    const ciphertext = await cryptoProvider.subtle.encrypt(
+      { name: "AES-GCM", iv: nonce, additionalData: aad(context), tagLength: TAG_BITS },
+      newKek,
+      rawDek
+    );
+    return {
+      version: envelope.version,
+      kdf: envelope.kdf,
+      memoryKiB: envelope.memoryKiB,
+      iterations: envelope.iterations,
+      parallelism: envelope.parallelism,
+      salt: Uint8Array.from(newSalt),
+      nonce,
+      ciphertext
+    };
+  } catch {
+    throw new Error("DEK rewrap authentication failed");
+  } finally {
+    rawDek?.fill(0);
+  }
+}
