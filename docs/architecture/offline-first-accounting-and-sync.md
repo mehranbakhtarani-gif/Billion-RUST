@@ -44,7 +44,7 @@ Use an idempotent, resumable push/pull protocol over authenticated transport:
 2. Each device maintains a monotonically increasing local sequence for its own operations. The sequence is not a global ordering authority.
 3. The outbox stores immutable operation envelopes: tenant, device, operation ID, aggregate ID, aggregate revision, schema version, actor identity, creation time, payload hash and dependencies. Credentials and bearer tokens are never stored in the outbox.
 4. Push operations in dependency order. The server authenticates the current user/device, verifies active tenant membership and permission, validates schema/version and idempotency, then re-runs Domain invariants against authoritative server state.
-5. The server records the accepted operation and its result atomically. Repeating the same operation ID and payload returns the same result; reusing the ID with a different payload is a hard conflict.
+5. The server first records an immutable pending-ingress receipt. A separate validator workload later appends exactly one immutable terminal decision (accepted, conflict or rejected); only accepted decisions receive an accepted-sequence cursor. The API runtime can read decisions but cannot insert them. Repeating the same operation ID and payload returns its current result; reusing the ID with a different payload is a hard conflict.
 6. Pull changes using a durable server cursor. Apply each page transactionally and advance the cursor only after all records in that page are committed locally.
 7. Retry transient failures with bounded exponential backoff and jitter. Never drop an outbox item silently. Expose retry, blocked, conflict and rejected counts to the user.
 8. Keep an auditable mapping from local operation/revision IDs to central IDs and accepted versions.
@@ -156,7 +156,7 @@ Implemented in the target branch:
 - Argon2id-derived per-device key-encryption keys wrap the tenant workspace DEK; wrapped-key envelopes bind tenant and device and verify a SHA-256 key fingerprint.
 - Server-signed offline authorization issuance and verification primitives using Ed25519, bounded grant lifetime, exact tenant/actor/device binding, permission/command/data-scope claims, and validity-window checks.
 - Ed25519 device identity, canonical operation signatures, encrypted private-key sealing, and server-side proof-of-possession enrollment/revocation endpoints.
-- Authenticated sync push/pull API and PostgreSQL repository: signed device envelopes are idempotently ingested into a pending-validation inbox; accepted-only pull uses a separate acceptance-order cursor.
+- Authenticated sync push/pull API and PostgreSQL repository: signed device envelopes are idempotently ingested into a pending-validation inbox. Immutable terminal decisions are stored separately, and accepted-only pull uses a decision-order cursor. The API runtime cannot manufacture terminal decisions; a dedicated validation workload is the only intended writer.
 - PostgreSQL schema for enrolled devices, one-time enrollment challenges, append-only sync operations, immutable operation outcomes, tenant RLS, and runtime-role least-privilege grants.
 
 Still required before these three layers can be declared complete:
