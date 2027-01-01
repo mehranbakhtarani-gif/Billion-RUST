@@ -218,3 +218,33 @@ impl Ed25519OfflineGrantIssuer {
 
     pub fn verifying_key(&self) -> VerifyingKey { self.signing_key.verifying_key() }
 }
+
+#[cfg(test)]
+mod issuer_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn issues_only_bounded_server_scoped_grants() {
+        let signing = ed25519_dalek::SigningKey::from_bytes(&[13u8; 32]);
+        let issuer = Ed25519OfflineGrantIssuer::new("active-key", signing, 86_400).unwrap();
+        let grant = issuer.issue(
+            "tenant", "actor", "device", 1_000, 3_600,
+            ["journal.local_commit".to_owned()].into_iter().collect(),
+            ["journal.local_commit.v1".to_owned()].into_iter().collect(),
+            ["accounting.read".to_owned()].into_iter().collect(),
+        ).unwrap();
+        let verifier = Ed25519OfflineGrantVerifier::new(
+            [("active-key".to_owned(), issuer.verifying_key())].into_iter().collect()
+        );
+        let binding = OfflineGrantBinding {
+            tenant_id: "tenant".into(), actor_id: "actor".into(), device_id: "device".into(),
+        };
+        assert!(verifier.verify(&grant, &binding, TrustedOfflineTime { unix_seconds: 1_001 }).await.is_ok());
+        assert!(issuer.issue(
+            "tenant", "actor", "device", 1_000, 86_401,
+            ["p".to_owned()].into_iter().collect(),
+            ["c".to_owned()].into_iter().collect(),
+            ["d".to_owned()].into_iter().collect(),
+        ).is_err());
+    }
+}
