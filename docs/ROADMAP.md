@@ -333,3 +333,13 @@
 - [ ] تصمیم نهایی KDF و پارامترهای نسخه‌دار؛ ADR چرخه عمر کلید همچنان Proposed است و key vault یا unlock پیاده‌سازی نشده است.
 
 این prototype فقط feasibility و قابلیت build هدف WASM را بررسی می‌کند؛ به معنی پذیرش امنیتی، آماده‌بودن PWA یا مجاز بودن استفاده production نیست. چون هیچ صفحه، فیلد یا گردش‌کار UI تغییر نکرده، `ui-spec/PRESENTATION.md` عمداً تغییر نکرده است.
+
+
+### KDF WASM secret-buffer handling and artifact build — 2027-01-01
+
+- [x] اصلاح bridge مرورگر: ورودی passphrase به‌صورت `Vec<u8>` مالک‌شده وارد Rust می‌شود و نسخهٔ WASM با `Zeroizing` پاک‌سازی best-effort می‌شود.
+- [x] خروجی KDF در حافظهٔ Rust با `Zeroizing` نگهداری می‌شود؛ bridge فقط یک `Uint8Array` متعلق به JavaScript برمی‌گرداند تا کلید Rust پس از کپی پاک شود.
+- [x] مسئولیت پاک‌سازی آرایهٔ JavaScript پس از import به WebCrypto همچنان بر عهدهٔ caller است؛ این پاک‌سازی تضمین حذف همهٔ کپی‌های runtime نیست.
+- [x] CI از `cargo check` به build واقعی release برای `wasm32-unknown-unknown` ارتقا یافت، اندازهٔ خام و gzip را گزارش می‌کند و فایل WASM را به‌عنوان artifact نگه می‌دارد.
+- [ ] اجرای مرورگری واقعی از طریق glue تولیدشدهٔ wasm-bindgen، worker و تست round-trip با WebCrypto هنوز انجام نشده است.
+- [ ] اندازه و latency روی دستگاه‌های موبایل واقعی هنوز اندازه‌گیری نشده است.
