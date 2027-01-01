@@ -484,16 +484,34 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_unversioned_database_is_adopted_without_losing_local_data() {
-        let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
-        store.commit_local_operation(&item("legacy-op", 1, 1)).await.unwrap();
-        sqlx::query("PRAGMA user_version = 0").execute(&store.pool).await.unwrap();
-        drop(store);
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("billion-legacy-schema-{}-{nonce}.sqlite", std::process::id()));
+        let url = format!("sqlite://{}", path.to_string_lossy());
+
+        {
+            let store = SqliteLocalStore::connect(&url).await.unwrap();
+            store.commit_local_operation(&item("legacy-op", 1, 1)).await.unwrap();
+            sqlx::query("PRAGMA user_version = 0").execute(&store.pool).await.unwrap();
+            store.pool.close().await;
+        }
 
         // A new connection runs the version-0 adoption migration. Existing
         // tables and rows are retained; no destructive rebuild is performed.
-        let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
-        let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(&store.pool).await.unwrap();
-        assert_eq!(version, LOCAL_SCHEMA_VERSION);
+        {
+            let store = SqliteLocalStore::connect(&url).await.unwrap();
+            let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(&store.pool).await.unwrap();
+            assert_eq!(version, LOCAL_SCHEMA_VERSION);
+            let pending = store.pending_outbox(10).await.unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].envelope.operation_id, "legacy-op");
+            store.pool.close().await;
+        }
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
     }
 
     #[tokio::test]
