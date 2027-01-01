@@ -1,7 +1,7 @@
 import { isKdfWorkerResponse, type KdfDeriveRequest } from "./kdf-worker-protocol.js";
 
 interface PendingRequest {
-  readonly resolve: (key: Uint8Array) => void;
+  readonly resolve: (key: CryptoKey) => void;
   readonly reject: (error: Error) => void;
 }
 
@@ -16,10 +16,10 @@ export class KdfWorkerClient {
     worker.addEventListener("messageerror", this.onMessageError);
   }
 
-  derive(passphrase: Uint8Array, salt: Uint8Array): Promise<Uint8Array> {
+  deriveKey(passphrase: Uint8Array, salt: Uint8Array): Promise<CryptoKey> {
     if (this.closed) return Promise.reject(new Error("KDF worker client is closed"));
-    if (!(passphrase instanceof Uint8Array) || passphrase.byteLength === 0) {
-      return Promise.reject(new TypeError("passphrase must be a non-empty Uint8Array"));
+    if (!(passphrase instanceof Uint8Array) || passphrase.byteLength === 0 || passphrase.byteLength > 1024) {
+      return Promise.reject(new TypeError("passphrase must contain 1 to 1024 bytes"));
     }
     if (!(salt instanceof Uint8Array) || salt.byteLength !== 16) {
       return Promise.reject(new TypeError("salt must contain exactly 16 bytes"));
@@ -38,7 +38,7 @@ export class KdfWorkerClient {
       salt: saltCopy.buffer
     };
 
-    return new Promise<Uint8Array>((resolve, reject) => {
+    return new Promise<CryptoKey>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       try {
         this.worker.postMessage(request, [request.password, request.salt]);
@@ -69,7 +69,7 @@ export class KdfWorkerClient {
     const pending = this.pending.get(event.data.id);
     if (!pending) return;
     this.pending.delete(event.data.id);
-    if (event.data.ok) pending.resolve(new Uint8Array(event.data.key));
+    if (event.data.ok) pending.resolve(event.data.key);
     else pending.reject(new Error(event.data.error || "KDF derivation failed"));
   };
 
