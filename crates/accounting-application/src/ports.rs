@@ -37,6 +37,27 @@ pub trait PartyDirectoryReadRepository: Send + Sync {
     async fn load_known_party_ids(&self, context: &AuthenticatedContext) -> Result<Vec<String>, RepositoryError>;
 }
 
+/// Server-side identity-to-tenant resolution and permission lookup.
+/// Identity values must already have been cryptographically verified by the API adapter.
+#[async_trait]
+pub trait TenantIdentityRepository: Send + Sync {
+    /// Resolve an active local user and active tenant membership. Returns None for
+    /// unknown identity, unknown tenant, suspended tenant or inactive membership.
+    async fn resolve_active_membership(
+        &self,
+        identity_issuer: &str,
+        identity_subject: &str,
+        tenant_id: &str,
+    ) -> Result<Option<AuthenticatedContext>, RepositoryError>;
+
+    /// Read the current permission mapping; never use long-lived token role claims.
+    async fn has_permission(
+        &self,
+        context: &AuthenticatedContext,
+        permission_key: &str,
+    ) -> Result<bool, RepositoryError>;
+}
+
 /// Failure returned by an application-owned authorization policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthorizationError {
