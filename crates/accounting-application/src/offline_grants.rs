@@ -30,6 +30,16 @@ pub trait OfflineGrantRepository: Send + Sync {
         context: &AuthenticatedContext,
         device_id: &str,
     ) -> Result<Option<OfflineGrantClaims>, RepositoryError>;
+
+    /// Re-checks current membership/device permission and appends the issuance
+    /// audit event before the grant is returned to the caller.
+    async fn record_issued(
+        &self,
+        context: &AuthenticatedContext,
+        device_id: &str,
+        grant_id: &str,
+        expires_at_unix: u64,
+    ) -> Result<(), RepositoryError>;
 }
 
 pub trait OfflineGrantSigner: Send + Sync {
@@ -98,8 +108,12 @@ where
             || !claims.data_scope.contains("journal") {
             return Err(OfflineGrantCommandError::Forbidden);
         }
-        self.signer.issue(context, device_id, claims, requested_lifetime_seconds)
-            .map_err(OfflineGrantCommandError::Signing)
+        let grant = self.signer.issue(context, device_id, claims, requested_lifetime_seconds)
+            .map_err(OfflineGrantCommandError::Signing)?;
+        self.repository.record_issued(
+            context, device_id, &grant.grant_id, grant.expires_at_unix,
+        ).await.map_err(OfflineGrantCommandError::Repository)?;
+        Ok(grant)
     }
 }
 
@@ -114,6 +128,9 @@ mod tests {
     impl OfflineGrantRepository for FakeRepository {
         async fn load_current_claims(&self, _: &AuthenticatedContext, _: &str) -> Result<Option<OfflineGrantClaims>, RepositoryError> {
             Ok(self.0.clone())
+        }
+        async fn record_issued(&self, _: &AuthenticatedContext, _: &str, _: &str, _: u64) -> Result<(), RepositoryError> {
+            Ok(())
         }
     }
 
