@@ -1,7 +1,7 @@
 use accounting_domain::{
     validate_for_posting,
     date::FiscalPeriod,
-    journal::{JournalEntry, JournalStatus},
+    journal::JournalStatus,
     validation::PostingPolicy,
 };
 use crate::{
@@ -85,7 +85,7 @@ mod tests {
     use accounting_domain::{
         account::{Account, AccountGroup, AccountLevel, AccountNormalSide, ChartOfAccounts},
         date::JalaliDate,
-        journal::{JournalLine},
+        journal::{JournalEntry, JournalLine},
         money::{Currency, Money},
         validation::ValidationError,
     };
