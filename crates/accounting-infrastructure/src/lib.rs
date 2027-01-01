@@ -10,7 +10,7 @@ pub use kms::{KmsBackedTenantPayloadDecryptor, KmsKeyUnwrapper, PgTenantDataKeyU
 pub mod oidc;
 #[rustfmt::skip]
 pub mod offline_auth;
-pub use offline_auth::Ed25519OfflineGrantVerifier;
+pub use offline_auth::{Ed25519OfflineGrantIssuer, Ed25519OfflineGrantVerifier};
 pub use oidc::{OidcBearerVerifier, OidcVerifierBuildError, OidcVerifierConfig};
 use std::str::FromStr;
 
