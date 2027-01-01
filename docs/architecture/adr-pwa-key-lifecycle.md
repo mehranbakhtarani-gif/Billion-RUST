@@ -142,3 +142,16 @@ A lock-only coordinator now exists in `apps/pwa/src/key-tab-coordinator.ts`:
 - Unit tests cover two-tab propagation, malformed messages, opaque channel naming and disposal.
 
 This is best-effort same-origin coordination, not a security boundary: any same-origin context able to join the channel can force a denial-of-service lock. Broadcast delivery is not guaranteed across suspended, crashed or terminated tabs. A delayed lock message may conservatively lock a subsequently unlocked tab. All application lock paths must call the coordinator rather than the bare session method for propagation. Multi-tab unlock coordination, tab liveness, crash recovery, operation cancellation and independent security review remain open. No key material is broadcast. The ADR remains Proposed.
+
+
+## Revocable operation leases — prototype
+
+WorkspaceKeySession.withKey now scopes protected work to the current session generation:
+
+- A lease captures the active DEK and generation and supplies an AbortSignal to the operation.
+- lock() invalidates the generation, drops the session's active key reference and aborts all registered operation signals.
+- A lease result is rejected if the session was locked, replaced or otherwise superseded before the operation completed.
+- Callers must observe the signal and stage work so that no protected write or other irreversible side effect is committed after abort. WebCrypto calls already started cannot be forcibly cancelled; an operation that ignores the signal may continue internally, although its result is rejected.
+- The legacy getKey() remains available for compatibility and returns a key handle that cannot be revoked. New protected workflows should use withKey() and avoid retaining key handles.
+
+This is cooperative cancellation and result invalidation, not hard revocation or guaranteed memory zeroization. The ADR remains Proposed; production use still requires integration at every protected-operation boundary, browser lifecycle wiring and independent security review.
