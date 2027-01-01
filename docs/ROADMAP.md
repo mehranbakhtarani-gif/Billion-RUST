@@ -3,7 +3,7 @@
 > **هدف این فایل:** مرجع واحد برای ثبت کارهای انجام‌شده، کارهای نیمه‌تمام و مسیر باقی‌مانده پروژه. این فایل باید در هر مرحله توسعه به‌روزرسانی شود؛ وضعیت‌ها بر اساس کد، تست و شواهد مخزن تعیین می‌شوند، نه صرفاً برنامه یا سند طراحی.
 
 - آخرین بازبینی: 2027-01-01
-- آخرین اصلاح CI مرورگری: Vitest به تست‌های واحد محدود شد؛ تست Playwright به اجرای مستقل منتقل شد؛ فرمان dev برای Vite اضافه شد. Runner مرورگری روی ubuntu-24.04 pin شد، چون Playwright 1.51 روی ubuntu-latest فعلی (26.04) وابستگی Chromium را نصب نمی‌کرد. اجرای مجدد CI در انتظار است. prototype اولیه DEK envelope و ذخیره envelope در IndexedDB نیز اضافه شده‌اند؛ CI جدید باید این تست‌ها را اعتبارسنجی کند.
+- آخرین اصلاح CI مرورگری: Vitest به تست‌های واحد محدود شد؛ تست Playwright به اجرای مستقل منتقل شد؛ فرمان dev برای Vite اضافه شد. Runner مرورگری روی ubuntu-24.04 pin شد، چون Playwright 1.51 روی ubuntu-latest فعلی (26.04) وابستگی Chromium را نصب نمی‌کرد. اجرای مجدد CI در انتظار است. prototype اولیه DEK envelope، ذخیره envelope در IndexedDB و orchestration enrollment/unlock نیز اضافه شده‌اند؛ CI جدید باید این تست‌ها را اعتبارسنجی کند.
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
 - HEAD پیش از آخرین اصلاح manifest: `3beff39ffc9c2604c05fda3875a31dc3bf399ab7`؛ اصلاح metadata crate در commit `5a854a6a943ba15b9fff83d42704a373a12414e6` ثبت شده و CI آن در حال اجراست.
@@ -174,6 +174,7 @@
 - [ ] طراحی و پیاده‌سازی key lifecycle مرورگر: generation، unlock، wrapping، persistence، recovery، rotation، lock/logout و device replacement.
 - [x] افزودن prototype اولیه envelope نسخه‌دار DEK/KEK در PWA: wrapping با AES-256-GCM، AAD متصل به tenant/device/envelope/purpose، ثبت salt و پارامترهای KDF و import کلید فعال به‌صورت non-extractable؛ تست round-trip و رد tampering/context mismatch اضافه شده است.
 - [x] افزودن object store نسخه ۲ برای نگهداری envelope رمز‌شده DEK در IndexedDB، همراه با upgrade از schema نسخه ۱ و تست write/read/delete؛ شناسه envelope opaque است و tenant/device در metadata ذخیره نمی‌شوند.
+- [x] افزودن orchestration اولیه enrollment/unlock برای اتصال KDF Worker به DEK envelope؛ salt تازه هنگام enrollment تولید و همان salt برای مشتق‌سازی KEK و envelope استفاده می‌شود؛ تست wrong-passphrase و context mismatch اضافه شده است.
 این موارد prototype هستند و هنوز KDF policy، orchestration، recovery، rotation و review امنیتی باز هستند.
 - [ ] پیاده‌سازی مدیریت quota، درخواست persistent storage، eviction، private browsing، multi-tab coordination و interrupted writes.
 - [ ] طراحی و پیاده‌سازی backup رمزنگاری‌شده و restore اعتبارسنجی‌شده/اتمیک مخصوص PWA.
