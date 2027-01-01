@@ -31,6 +31,7 @@ impl LocalCommitState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LocalOperationEnvelope {
     pub tenant_id: String,
     pub actor_id: String,
@@ -200,6 +201,7 @@ pub struct DeviceEnrollmentChallenge {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceEnrollmentRequest {
     pub challenge_id: String,
     pub device_id: String,
