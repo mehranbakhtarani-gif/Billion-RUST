@@ -10,11 +10,27 @@ use std::str::FromStr;
 
 use accounting_application::{
     offline::{
-        LocalAccountingStore, LocalCommitState, LocalOperationEnvelope, LocalOutboxItem,
+        LocalAccountingStore, LocalCommitState, LocalOperationEnvelope, LocalOperationSigner, LocalOutboxItem, LocalPayloadProtector,
         LocalStoreError, PulledRecord, SyncDisposition, SyncPullPage, SyncPushResult,
     },
 };
 use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, Row, SqlitePool};
+
+
+impl LocalPayloadProtector for crate::cipher::LocalPayloadCipher {
+    fn protect(
+        &self, tenant_id: &str, device_id: &str, operation_id: &str, plaintext: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        self.encrypt(tenant_id, device_id, operation_id, plaintext)
+            .map_err(|error| format!("{error:?}"))
+    }
+}
+
+impl LocalOperationSigner for crate::device_identity::DeviceSigningIdentity {
+    fn sign(&self, operation: &mut LocalOperationEnvelope) -> Result<(), String> {
+        self.sign_operation(operation).map_err(|error| format!("{error:?}"))
+    }
+}
 
 #[derive(Clone)]
 pub struct SqliteLocalStore { pool: SqlitePool }
