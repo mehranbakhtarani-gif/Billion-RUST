@@ -41,7 +41,7 @@ jobs:
             --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
             --tuples-only --no-align \
             --command="SELECT count(*) FROM _sqlx_migrations WHERE success")
-          test "$migration_count" -eq 4
+          test "$migration_count" -eq 5
           PGPASSWORD=ci_only_password psql \
             --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
             --set=ON_ERROR_STOP=1 \
