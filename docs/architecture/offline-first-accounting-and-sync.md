@@ -121,3 +121,42 @@ A device may cache only the data needed for the user's authorized offline scope.
 5. Implement server sync endpoints and PostgreSQL acceptance/reconciliation transactions.
 6. Add UI offline, pending, conflict, rejected and freshness states.
 7. Add multi-device fault-injection and long-disconnection tests before production release.
+
+## Legacy Hesab2 capability parity and secure reimplementation
+
+The source review identifies the following existing behaviors that remain in scope and must not be silently removed:
+
+- Durable browser vault with key/value records, automatic snapshots, recovery of missing IndexedDB keys from the local-storage mirror, storage-health/quota visibility, and persistent-storage capability checks.
+- A separate synchronization database with materialized records, immutable operation history, outbox, metadata, device identity, peer registry, and pairing challenges.
+- Device-to-device synchronization over WebRTC DataChannel with manual QR/copy-paste offer/answer exchange, chunked transfer, duplicate detection, acknowledgements, and resumable user-visible status.
+- Local-folder export/import, automatic backup scheduling, backup history, and backup restore without overwriting newer local revisions.
+- Optional Supabase/cloud synchronization and backup history, including connection diagnostics, retries, and sync status.
+- Hybrid Logical Clock metadata, soft-delete/tombstone history, operation deduplication, peer acknowledgements, and conflict reporting.
+- The legacy UI has a three-device configuration. The new design uses enrolled UUID device identities and must support any authorized number of devices; labels and human-readable device codes are configuration, not hard-coded identity.
+
+Security and correctness changes required during reimplementation:
+
+- The legacy Supabase SQL enables permissive USING-true / WITH-CHECK-true policies. These are explicitly rejected; all cloud operations must pass authenticated tenant and device authorization and tenant-scoped RLS.
+- The legacy vault has a non-AES fallback construction. It is not reused. The new local payload cipher uses AES-256-GCM with authenticated tenant/device/operation associated data and fails closed if a secure key is unavailable.
+- Generic HLC field-level last-write-wins must never apply to journal entries, posted accounting records, account charts, fiscal periods, tax rules, permissions, stock quantities, or any aggregate whose invariants require domain-aware resolution. Preserve competing revisions and route them to an explicit conflict workflow.
+- Legacy local-folder JSON backups are not accepted as the production security format. New backups must be authenticated and encrypted, versioned, integrity checked, and restored into an isolated staging transaction before activation.
+- The legacy local-storage mirror and IndexedDB recovery behavior is retained as a browser-adapter capability, not as the source of truth for the durable SQLite client.
+
+## Implementation status of offline / sync / security work
+
+Implemented in the target branch:
+- Application-owned local-first operation and synchronization contracts, including explicit local/central states, immutable operation envelopes, push/pull cursors, result dispositions, and a transport-independent coordinator.
+- A SQLite local-store adapter with atomic aggregate-revision + outbox commits, idempotent same-operation replay, monotonic revision checks, append-only revision rows, transactional pull-page application, and durable cursor advancement.
+- AES-256-GCM payload encryption with tenant/device/operation binding; no insecure fallback algorithm.
+- Server-signed offline authorization verification using Ed25519, exact tenant/actor/device binding, permission/command/data-scope claims, and validity-window checks.
+- PostgreSQL schema for enrolled devices, append-only sync operations, immutable operation outcomes, tenant RLS, and runtime-role least-privilege grants.
+
+Still required before these three layers can be declared complete:
+- Platform secure-keystore adapters and key lifecycle: workspace data-key creation, per-device wrapping/unwrapping, passcode/biometric unlock, recovery/rotation/revocation, and encrypted backup/restore.
+- Device enrollment/revocation endpoints, device proof-of-possession signatures, and server-side device authorization.
+- Authenticated HTTP push/pull endpoints and PostgreSQL repository implementation, including idempotent duplicate handling, payload-hash mismatch rejection, dependency ordering, server cursors, retry/backoff, and audit.
+- Server-side decryption/validation boundary for synchronized business commands. Local-at-rest ciphertext must be decrypted only through an approved tenant-key provider; the server must then re-run Application/Domain invariants before central acceptance. Opaque encrypted payloads must never be blindly treated as posted accounting entries.
+- Entity-specific conflict resolution, peer-to-peer handshake hardening, TURN/STUN/network policy, local folder backup encryption, browser IndexedDB adapter and recovery, multi-device mesh/relay acceptance tests, and offline grant issuance/renewal.
+- Full crash-recovery, prolonged-offline, device-loss, authorization-expiry, replay/tamper, cross-tenant isolation, and multi-device concurrency test coverage.
+
+The first implementation slice is a foundation, not a declaration that all offline and sync behavior is production-complete. Existing Hesab2 capabilities remain in the parity inventory until each has source-backed behavioral tests and a corresponding target implementation.
