@@ -96,3 +96,16 @@ The prototype keeps the ADR Proposed. It does not implement passphrase normaliza
 The WASM bridge now accepts an owned password `Vec<u8>` and wraps that WASM-memory copy in `Zeroizing`. The derived Rust key is copied into a JavaScript-owned `Uint8Array`; the Rust-side `Zeroizing` key buffer is cleared on return. The JavaScript caller must clear its typed array after importing the bytes into a non-extractable WebCrypto key, on a best-effort basis. This does not prove complete erasure of all engine/runtime copies.
 
 CI now performs a real optimized `cargo build` for `wasm32-unknown-unknown`, reports raw and gzip artifact sizes, and uploads the resulting WASM binary. This is stronger than `cargo check`, but it is not yet a browser integration test: wasm-bindgen JS glue generation, Worker execution, WebCrypto key import, end-to-end known-answer parity and mobile-device timing/memory tests remain open.
+
+
+## Initial DEK envelope implementation — prototype only
+
+A first PWA implementation slice now exists in `apps/pwa/src/key-envelope.ts`:
+
+- Defines a versioned DEK envelope with an explicit Argon2id prototype identifier and recorded prototype parameters (19 MiB, two iterations, one lane).
+- Accepts the exact 16-byte salt used by the caller to derive the KEK; the envelope stores that salt. It does not silently generate a different salt after KEK derivation.
+- Wraps a randomly generated 256-bit DEK using WebCrypto AES-256-GCM and AAD binding the format/KDF parameters, tenant, device, envelope ID and purpose.
+- Imports the active DEK as a non-extractable AES-GCM CryptoKey. Raw DEK byte arrays are cleared best-effort after wrapping/unwrapping.
+- Rejects unsupported parameters, malformed envelopes, extractable KEKs and authentication/context tampering. Unit tests cover round-trip, tenant/device/envelope mismatch and ciphertext tampering.
+
+This is not an approved production envelope or completed key lifecycle. The KEK derivation is still a separate KDF Worker operation; no passphrase enrollment/unlock orchestration, persistent envelope storage, lock propagation, recovery, rotation, nonce-volume policy or security review is complete. The fixed KDF parameters remain prototype-only. Do not use this primitive for production data until those items and independent review are complete.
