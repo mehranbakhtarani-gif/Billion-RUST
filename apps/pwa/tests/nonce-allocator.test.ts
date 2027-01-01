@@ -94,4 +94,44 @@ describe("durable IndexedDB nonce namespace prototype", () => {
     await expect(store.allocateNonce("generation-a")).rejects.toThrow();
     store.close();
   });
+  it("burns committed counter gaps and never reuses a reserved nonce", async () => {
+    const store = await openStore("nonce-gaps");
+    await store.createNonceNamespace("generation-a");
+    const burned = await store.allocateNonce("generation-a");
+    // Simulate encryption failure after reservation: the value is intentionally unused.
+    const next = await store.allocateNonce("generation-a");
+    expect(Array.from(next.slice(4))).toEqual([0,0,0,0,0,0,0,1]);
+    expect(Array.from(next)).not.toEqual(Array.from(burned));
+    store.close();
+  });
+
+  it("allocates the maximum uint64 counter once, then fails closed", async () => {
+    const store = await openStore("nonce-uint64-max");
+    await store.createNonceNamespace("generation-a");
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("nonce-uint64-max", 3);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = database.transaction("nonce_state", "readwrite");
+    tx.objectStore("nonce_state").put({
+      generationId: "generation-a",
+      prefix: new Uint8Array([9, 8, 7, 6]),
+      nextCounter: "18446744073709551615"
+    });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    database.close();
+
+    const last = await store.allocateNonce("generation-a");
+    expect(Array.from(last)).toEqual([
+      9, 8, 7, 6, 255, 255, 255, 255, 255, 255, 255, 255
+    ]);
+    await expect(store.allocateNonce("generation-a")).rejects.toThrow();
+    store.close();
+  });
+
 });
