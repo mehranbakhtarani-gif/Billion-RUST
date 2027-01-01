@@ -351,6 +351,81 @@ mod tests {
   }
   async fn has_permission(&self,_:&AuthenticatedContext,_:&str)->Result<bool,RepositoryError> { Ok(true) }
  }
+
+ struct FakeSyncRepository;
+ #[async_trait]
+ impl SyncIngressRepository for FakeSyncRepository {
+  async fn receive_operation(
+   &self,_:&accounting_application::context::AuthenticatedContext,operation:&LocalOperationEnvelope,
+  )->Result<SyncPushResult,RepositoryError>{
+   Ok(SyncPushResult{operation_id:operation.operation_id.clone(),payload_hash:operation.payload_hash,
+    disposition:accounting_application::offline::SyncDisposition::PendingValidation{server_sequence:1}})
+  }
+  async fn pull_accepted(
+   &self,_:&accounting_application::context::AuthenticatedContext,_:&str,cursor:Option<&str>,_:usize,
+  )->Result<SyncPullPage,RepositoryError>{
+   Ok(SyncPullPage{records:vec![],next_cursor:Some(cursor.unwrap_or("0").to_owned()),has_more:false})
+  }
+ }
+ struct FakeDeviceRepository;
+ #[async_trait]
+ impl DeviceEnrollmentRepository for FakeDeviceRepository {
+  async fn create_challenge(
+   &self,context:&accounting_application::context::AuthenticatedContext,device_id:&str,
+  )->Result<DeviceEnrollmentChallenge,RepositoryError>{
+   Ok(DeviceEnrollmentChallenge{challenge_id:"challenge-1".into(),tenant_id:context.tenant_id().into(),
+    actor_id:context.actor_id().into(),device_id:device_id.into(),nonce:vec![1;32],expires_at_unix:2_000})
+  }
+  async fn complete_enrollment(
+   &self,_:&accounting_application::context::AuthenticatedContext,request:&DeviceEnrollmentRequest,
+  )->Result<EnrolledDevice,RepositoryError>{
+   Ok(EnrolledDevice{device_id:request.device_id.clone(),label:request.label.clone(),enrolled_at_unix:1_000})
+  }
+  async fn revoke_device(
+   &self,_:&accounting_application::context::AuthenticatedContext,_:&str,
+  )->Result<(),RepositoryError>{Ok(())}
+ }
+ fn authorized_sync_test_router()->Router {
+  sync_router(Arc::new(SyncApiState::new(
+   Arc::new(AcceptingAuthenticator),Arc::new(GrantingTenantIdentity),
+   Arc::new(FakeSyncRepository),Arc::new(FakeDeviceRepository),
+  )))
+ }
+ #[tokio::test]
+ async fn sync_push_requires_bearer_authentication() {
+  let response=sync_router(Arc::new(SyncApiState::new(
+   Arc::new(RejectingAuthenticator),Arc::new(EmptyTenantIdentity),
+   Arc::new(FakeSyncRepository),Arc::new(FakeDeviceRepository),
+  ))).oneshot(Request::builder()
+   .method("POST")
+   .uri("/v1/tenants/tenant-1/sync/devices/device-1/operations")
+   .header(header::CONTENT_TYPE,"application/json")
+   .body(Body::from("{}")).unwrap()).await.unwrap();
+  assert_eq!(response.status(),StatusCode::UNAUTHORIZED);
+ }
+ #[tokio::test]
+ async fn sync_push_reports_pending_validation_not_central_acceptance() {
+  let operation=LocalOperationEnvelope{
+   tenant_id:"00000000-0000-0000-0000-000000000001".into(),actor_id:"actor-1".into(),
+   device_id:"device-1".into(),operation_id:"00000000-0000-0000-0000-000000000002".into(),
+   aggregate_type:"journal".into(),aggregate_id:"journal-1".into(),aggregate_revision:1,
+   device_sequence:1,schema_version:1,created_at_unix_ms:1,
+   payload_hash:LocalOperationEnvelope::hash_payload(&[1,2,3]),encrypted_payload:vec![1,2,3],
+   device_signature:vec![0;64],dependencies:vec![],
+  };
+  let body=serde_json::to_vec(&operation).unwrap();
+  let response=authorized_sync_test_router().oneshot(Request::builder()
+   .method("POST")
+   .uri("/v1/tenants/00000000-0000-0000-0000-000000000001/sync/devices/device-1/operations")
+   .header(header::AUTHORIZATION,"Bearer test-token")
+   .header(header::CONTENT_TYPE,"application/json")
+   .body(Body::from(body)).unwrap()).await.unwrap();
+  assert_eq!(response.status(),StatusCode::OK);
+  let bytes=axum::body::to_bytes(response.into_body(),usize::MAX).await.unwrap();
+  let json:serde_json::Value=serde_json::from_slice(&bytes).unwrap();
+  assert_eq!(json["disposition"]["PendingValidation"]["server_sequence"],1);
+ }
+
  fn authorized_test_router()->Router {
   router(Arc::new(ApiState::new(
    AccountingQueries::new(EmptyRepository),Arc::new(AcceptingAuthenticator),Arc::new(GrantingTenantIdentity)
