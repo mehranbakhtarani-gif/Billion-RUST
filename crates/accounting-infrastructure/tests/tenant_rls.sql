@@ -62,3 +62,61 @@ BEGIN
     END IF;
 END;
 $;
+
+
+-- Verify the database rejects changes to posted journal headers and lines.
+INSERT INTO app_users (id, identity_issuer, identity_subject, display_name)
+VALUES ('00000000-0000-0000-0000-0000000000d4', 'https://ci.invalid', 'rls-test-user', 'CI test user');
+
+INSERT INTO fiscal_periods
+    (tenant_id, fiscal_year, starts_on_jalali, ends_on_jalali, status)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1', 1404, 14040101, 14041229, 'open');
+
+INSERT INTO accounts
+    (tenant_id, id, code, title, level, account_group, normal_side)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000e5', '100', 'CI bank account', 'general', 'asset', 'debit');
+
+INSERT INTO journal_entries
+    (tenant_id, id, fiscal_year, document_number, jalali_date, status,
+     currency, amount_scale, created_by, posted_by, posted_at)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f6', 1404, 'CI-POSTED-1', 14040910,
+     'posted', 'IRR', 0,
+     '00000000-0000-0000-0000-0000000000d4',
+     '00000000-0000-0000-0000-0000000000d4', now());
+
+INSERT INTO journal_lines
+    (tenant_id, journal_id, line_number, account_id, debit_minor_units, credit_minor_units)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000f6', 1,
+     '00000000-0000-0000-0000-0000000000e5', 100, 0);
+
+DO $$
+BEGIN
+    BEGIN
+        UPDATE journal_entries
+           SET description = 'attempted mutation'
+         WHERE tenant_id = '00000000-0000-0000-0000-0000000000a1'
+           AND id = '00000000-0000-0000-0000-0000000000f6';
+        RAISE EXCEPTION 'posted journal header mutation unexpectedly succeeded';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
+
+    BEGIN
+        UPDATE journal_lines
+           SET description = 'attempted mutation'
+         WHERE tenant_id = '00000000-0000-0000-0000-0000000000a1'
+           AND journal_id = '00000000-0000-0000-0000-0000000000f6'
+           AND line_number = 1;
+        RAISE EXCEPTION 'posted journal line mutation unexpectedly succeeded';
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+        NULL;
+    END;
+END;
+$$;
