@@ -138,9 +138,12 @@ mod tests {
         }
     }
 
+    type MemoryIdempotencyRecords = HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>;
+    type MemoryIdempotencyStore = Arc<Mutex<MemoryIdempotencyRecords>>;
+
     #[derive(Clone)]
-    struct MemoryUnitOfWork { journal: Arc<Mutex<JournalEntry>>, idempotency: Arc<Mutex<HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>>>, chart: ChartOfAccounts, period: FiscalPeriod }
-    struct MemoryTransaction { journal: JournalEntry, store: Arc<Mutex<JournalEntry>>, idempotency: HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>, idempotency_store: Arc<Mutex<HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>>>, chart: ChartOfAccounts, period: FiscalPeriod }
+    struct MemoryUnitOfWork { journal: Arc<Mutex<JournalEntry>>, idempotency: MemoryIdempotencyStore, chart: ChartOfAccounts, period: FiscalPeriod }
+    struct MemoryTransaction { journal: JournalEntry, store: Arc<Mutex<JournalEntry>>, idempotency: MemoryIdempotencyRecords, idempotency_store: MemoryIdempotencyStore, chart: ChartOfAccounts, period: FiscalPeriod }
 
     #[async_trait::async_trait]
     impl JournalPostingTransaction for MemoryTransaction {
