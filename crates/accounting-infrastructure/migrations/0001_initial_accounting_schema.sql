@@ -97,8 +97,9 @@ CREATE TABLE journal_entries (
     jalali_date INTEGER NOT NULL CHECK (jalali_date BETWEEN 10000101 AND 99991231),
     description TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('draft', 'posted')),
-    currency CHAR(3) NOT NULL,
-    amount_scale SMALLINT NOT NULL CHECK (amount_scale BETWEEN 0 AND 18),
+    entry_kind TEXT NOT NULL DEFAULT 'regular' CHECK (entry_kind IN ('regular', 'opening', 'closing')),
+    currency TEXT NOT NULL CHECK (currency IN ('IRR', 'IRT', 'USD', 'EUR', 'AED', 'CNY', 'TRY', 'USDT')),
+    amount_scale SMALLINT NOT NULL CHECK (amount_scale BETWEEN 0 AND 9),
     version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
     created_by UUID NOT NULL REFERENCES app_users(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -108,6 +109,7 @@ CREATE TABLE journal_entries (
     PRIMARY KEY (tenant_id, id),
     UNIQUE (tenant_id, fiscal_year, document_number),
     FOREIGN KEY (tenant_id, fiscal_year) REFERENCES fiscal_periods(tenant_id, fiscal_year),
+    CHECK (fiscal_year = (jalali_date / 10000)),
     CHECK (
         (status = 'draft' AND posted_by IS NULL AND posted_at IS NULL)
         OR
