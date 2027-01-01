@@ -109,3 +109,6 @@ A first PWA implementation slice now exists in `apps/pwa/src/key-envelope.ts`:
 - Rejects unsupported parameters, malformed envelopes, extractable KEKs and authentication/context tampering. Unit tests cover round-trip, tenant/device/envelope mismatch and ciphertext tampering.
 
 This is not an approved production envelope or completed key lifecycle. The KEK derivation is still a separate KDF Worker operation; no passphrase enrollment/unlock orchestration, persistent envelope storage, lock propagation, recovery, rotation, nonce-volume policy or security review is complete. The fixed KDF parameters remain prototype-only. Do not use this primitive for production data until those items and independent review are complete.
+
+- The initial IndexedDB adapter now has a version-2 `key_envelopes` object store. It persists the wrapped envelope keyed by an opaque envelope ID and does not persist tenant/device identifiers alongside it; those values are supplied again as expected AAD context during unwrap.
+- Upgrade coverage creates a legacy version-1 database, opens it through the version-2 adapter, writes/reads/deletes a wrapped envelope and verifies the envelope contains no tenant/device metadata. This remains prototype storage, not a recovery or backup mechanism.
