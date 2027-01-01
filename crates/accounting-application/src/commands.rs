@@ -117,6 +117,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct MemoryUnitOfWork {
         journal: Arc<Mutex<JournalEntry>>,
         chart: ChartOfAccounts,
@@ -207,7 +208,7 @@ mod tests {
     async fn posts_valid_draft_and_returns_application_dto() {
         let uow = memory_uow(fixture_journal());
         let command = JournalCommands::new(
-            &uow, AllowPosting,
+            uow.clone(), AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
         let result = command.post_draft("actor-1", "journal-1").await.unwrap();
@@ -234,7 +235,7 @@ mod tests {
     async fn authorization_failure_does_not_open_or_change_journal() {
         let uow = memory_uow(fixture_journal());
         let command = JournalCommands::new(
-            &uow, DenyPosting,
+            uow.clone(), DenyPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
         assert!(matches!(command.post_draft("actor-1", "journal-1").await, Err(ApplicationError::Authorization(_))));
