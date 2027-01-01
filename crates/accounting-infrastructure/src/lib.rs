@@ -589,6 +589,13 @@ impl SyncIngressRepository for PgAccountingStore {
         let actor = parse_uuid(context.actor_id(), "actor_id")?;
         let device = parse_uuid(&operation.device_id, "device_id")?;
         let operation_id = parse_uuid(&operation.operation_id, "operation_id")?;
+        let mut dependency_ids = std::collections::BTreeSet::new();
+        for dependency in &operation.dependencies {
+            let dependency_id = parse_uuid(dependency, "dependency_id")?;
+            if dependency_id == operation_id || !dependency_ids.insert(dependency_id) {
+                return Err(repository_error("invalid_sync_dependency", "dependencies must be unique operation UUIDs and cannot include the operation itself"));
+            }
+        }
 
         let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
         let permitted: bool = database(sqlx::query_scalar(
@@ -1116,15 +1123,30 @@ impl SyncValidationRepository for PgSyncValidationRepository {
         let mut tx = begin_tenant_transaction(&self.pool, tenant_id).await?;
         let operation_ids: Vec<Uuid> = database(sqlx::query_scalar(
             "WITH selected AS (
-                SELECT tenant_id, operation_id
-                FROM sync_validation_jobs
-                WHERE tenant_id=$1 AND (
-                    (state IN ('pending','retryable') AND available_at <= now())
-                    OR (state='leased' AND lease_expires_at <= now())
+                SELECT j.tenant_id, j.operation_id
+                FROM sync_validation_jobs j
+                JOIN sync_operations o ON o.tenant_id=j.tenant_id AND o.operation_id=j.operation_id
+                WHERE j.tenant_id=$1 AND (
+                    (j.state IN ('pending','retryable') AND j.available_at <= now())
+                    OR (j.state='leased' AND j.lease_expires_at <= now())
                 )
-                ORDER BY available_at, operation_id
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements_text(o.dependencies) dependency(operation_id)
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM sync_operations prerequisite
+                        JOIN sync_operation_decisions outcome
+                          ON outcome.tenant_id=prerequisite.tenant_id
+                         AND outcome.operation_id=prerequisite.operation_id
+                        WHERE prerequisite.tenant_id=o.tenant_id
+                          AND prerequisite.operation_id=dependency.operation_id::uuid
+                          AND outcome.disposition='accepted'
+                    )
+                )
+                ORDER BY j.available_at, j.operation_id
                 LIMIT $3
-                FOR UPDATE SKIP LOCKED
+                FOR UPDATE OF j SKIP LOCKED
             )
             UPDATE sync_validation_jobs j
                SET state='leased', lease_owner=$2,
