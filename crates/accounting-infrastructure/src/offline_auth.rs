@@ -1,7 +1,7 @@
 //! Strict verification for server-signed, device-bound offline capabilities.
 use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use accounting_application::offline_authorization::{
     OfflineAuthorizationError, OfflineAuthorizationGrant, OfflineAuthorizationVerifier,
     OfflineGrantBinding, TrustedOfflineTime, VerifiedOfflineAuthorization,
@@ -83,5 +83,75 @@ impl OfflineAuthorizationVerifier for Ed25519OfflineGrantVerifier {
             expires_at_unix: grant.expires_at_unix, permissions: grant.permissions.clone(),
             allowed_commands: grant.allowed_commands.clone(), data_scope: grant.data_scope.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn sample_grant(key_id: &str) -> (OfflineAuthorizationGrant, SigningKey) {
+        let signing = SigningKey::from_bytes(&[7u8; 32]);
+        let mut grant = OfflineAuthorizationGrant {
+            grant_id: "grant-1".into(),
+            tenant_id: "tenant-1".into(),
+            actor_id: "actor-1".into(),
+            device_id: "device-1".into(),
+            issued_at_unix: 100,
+            not_before_unix: 100,
+            expires_at_unix: 200,
+            permissions: ["journal.local_commit".to_owned()].into_iter().collect(),
+            allowed_commands: ["journal.local_commit.v1".to_owned()].into_iter().collect(),
+            data_scope: ["accounting.read".to_owned()].into_iter().collect(),
+            signing_key_id: key_id.into(),
+            signature: Vec::new(),
+        };
+        grant.signature = signing.sign(&Ed25519OfflineGrantVerifier::canonical_claims(&grant).unwrap()).to_bytes().to_vec();
+        (grant, signing)
+    }
+
+    #[tokio::test]
+    async fn verifies_signature_scope_and_expiration() {
+        let (grant, signing) = sample_grant("key-1");
+        let verifier = Ed25519OfflineGrantVerifier::new(
+            [("key-1".to_owned(), signing.verifying_key())].into_iter().collect()
+        );
+        let binding = OfflineGrantBinding {
+            tenant_id: "tenant-1".into(), actor_id: "actor-1".into(), device_id: "device-1".into(),
+        };
+        let verified = verifier.verify(&grant, &binding, TrustedOfflineTime { unix_seconds: 150 }).await.unwrap();
+        assert!(verified.permits("journal.local_commit", "journal.local_commit.v1"));
+        assert_eq!(
+            verifier.verify(&grant, &binding, TrustedOfflineTime { unix_seconds: 200 }).await,
+            Err(OfflineAuthorizationError::Expired)
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_tampering_wrong_device_and_unknown_signing_key() {
+        let (mut grant, signing) = sample_grant("key-1");
+        let verifier = Ed25519OfflineGrantVerifier::new(
+            [("key-1".to_owned(), signing.verifying_key())].into_iter().collect()
+        );
+        let binding = OfflineGrantBinding {
+            tenant_id: "tenant-1".into(), actor_id: "actor-1".into(), device_id: "device-1".into(),
+        };
+        grant.permissions.insert("tenant.close_period".into());
+        assert_eq!(
+            verifier.verify(&grant, &binding, TrustedOfflineTime { unix_seconds: 150 }).await,
+            Err(OfflineAuthorizationError::InvalidGrant)
+        );
+        let (grant, _) = sample_grant("unknown-key");
+        assert_eq!(
+            verifier.verify(&grant, &binding, TrustedOfflineTime { unix_seconds: 150 }).await,
+            Err(OfflineAuthorizationError::VerifierUnavailable)
+        );
+        let wrong_device = OfflineGrantBinding { device_id: "other-device".into(), ..binding };
+        let (grant, _) = sample_grant("key-1");
+        assert_eq!(
+            verifier.verify(&grant, &wrong_device, TrustedOfflineTime { unix_seconds: 150 }).await,
+            Err(OfflineAuthorizationError::BindingMismatch)
+        );
     }
 }
