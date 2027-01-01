@@ -42,6 +42,7 @@ pub struct LocalOperationEnvelope {
     pub created_at_unix_ms: u64,
     pub payload_hash: [u8; 32],
     pub encrypted_payload: Vec<u8>,
+    pub device_signature: Vec<u8>,
     pub dependencies: Vec<String>,
 }
 
@@ -175,6 +176,7 @@ where
         let mut summary = SyncRunSummary { pushed: 0, accepted: 0, conflicts: 0, rejected: 0, retryable: 0, pulled_pages: 0 };
         let pending = self.store.pending_outbox(batch_size).await.map_err(|_| "local_outbox_unavailable".to_owned())?;
         for item in pending {
+            if item.envelope.device_signature.len() != 64 { return Err("missing_device_signature".into()); }
             if item.envelope.tenant_id != context.tenant_id()
                 || item.envelope.actor_id != context.actor_id()
                 || item.envelope.device_id != device_id {
@@ -232,7 +234,7 @@ mod tests {
             tenant_id: "tenant".into(), actor_id: "actor".into(), device_id: "device".into(),
             operation_id: "op".into(), aggregate_type: "journal".into(), aggregate_id: "journal".into(),
             aggregate_revision: 1, device_sequence: 1, schema_version: 1, created_at_unix_ms: 1,
-            payload_hash: [7; 32], encrypted_payload: vec![1, 2, 3], dependencies: vec![],
+            payload_hash: [7; 32], encrypted_payload: vec![1, 2, 3], device_signature: vec![0; 64], dependencies: vec![],
         };
         assert_eq!(envelope.payload_hash, [7; 32]);
         assert!(envelope.encrypted_payload.len() > 0);
