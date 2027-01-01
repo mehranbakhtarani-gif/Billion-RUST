@@ -20,7 +20,7 @@ export class WorkspaceKeySession {
     return this.currentState;
   }
 
-  getKey(): CryptoKey {
+  private requireKey(): CryptoKey {
     if (this.currentState !== "unlocked" || !this.activeKey) {
       throw new Error("Workspace key session is locked");
     }
@@ -29,6 +29,7 @@ export class WorkspaceKeySession {
 
   activate(key: CryptoKey): void {
     assertActiveDek(key);
+    this.invalidateActiveOperations();
     this.generation += 1;
     this.activeKey = key;
     this.currentState = "unlocked";
@@ -70,7 +71,7 @@ export class WorkspaceKeySession {
   async withKey<T>(
     operation: (key: CryptoKey, signal: AbortSignal) => T | Promise<T>
   ): Promise<T> {
-    const key = this.getKey();
+    const key = this.requireKey();
     const generation = this.generation;
     const controller = new AbortController();
     this.activeOperations.add(controller);
@@ -86,11 +87,15 @@ export class WorkspaceKeySession {
     }
   }
 
+  private invalidateActiveOperations(): void {
+    for (const controller of this.activeOperations) controller.abort();
+    this.activeOperations.clear();
+  }
+
   lock(): void {
     this.generation += 1;
     this.currentState = "locked";
     this.activeKey = undefined;
-    for (const controller of this.activeOperations) controller.abort();
-    this.activeOperations.clear();
+    this.invalidateActiveOperations();
   }
 }
