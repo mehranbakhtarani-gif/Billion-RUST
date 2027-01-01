@@ -2,6 +2,7 @@
 //! All operations establish transaction-local tenant scope before touching tenant data.
 
 pub mod oidc;
+#[rustfmt::skip]
 pub mod offline_auth;
 pub use offline_auth::Ed25519OfflineGrantVerifier;
 pub use oidc::{OidcBearerVerifier, OidcVerifierBuildError, OidcVerifierConfig};
