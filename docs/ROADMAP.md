@@ -591,3 +591,18 @@
 
 ADR: docs/architecture/adr-pwa-dek-rotation.md
 این مرحله صرفاً تصمیم معماری پیشنهادی است؛ هیچ کد چرخش کلید یا مهاجرت داده در این مرحله پیاده‌سازی نشده است. UI محصول تغییر نکرده و ui-spec/PRESENTATION.md دست‌نخورده باقی می‌ماند.
+
+
+
+## 36. پیاده‌سازی primitive و orchestration رمزنگاری KEK Rewrap — در انتظار CI
+
+- [x] افزودن `rewrapWrappedDek()` برای بازکردن envelope با KEK فعلی و بسته‌بندی همان DEK با KEK جدید؛ plaintext DEK فقط داخل تابع است و در خروجی افشا نمی‌شود.
+- [x] تولید salt و nonce تازه برای envelope جدید؛ envelope قدیمی immutable باقی می‌ماند و پارامترهای نسخه/KDF حفظ می‌شوند.
+- [x] افزودن `rewrapWorkspaceKey()` برای اعتبارسنجی هر دو passphrase و مشتق‌سازی KEK قدیمی/جدید از saltهای مربوط.
+- [x] تست حفظ هویت DEK، بازشدن با گذرواژهٔ جدید، رد گذرواژهٔ قدیمی روی envelope جدید، رد context/passphrase اشتباه و عدم تغییر envelope قبلی.
+- [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
+- [ ] اتصال rewrap به persistence با compare-and-swap اتمیک؛ جلوگیری از overwrite هم‌زمان و هماهنگی چندتبری هنوز انجام نشده است.
+- [ ] اتصال عملیات به lifecycle نشست و افزودن تست crash/race برای تعویض envelope ذخیره‌شده.
+- [ ] بررسی مستقل nonce lifecycle، KDF production parameters و امنیت چرخهٔ گذرواژه پیش از production.
+
+این مرحله فقط primitive و orchestration رمزنگاری را اضافه می‌کند؛ هنوز API کامل تغییر گذرواژه در IndexedDB/runtime نیست. UI محصول تغییری نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
