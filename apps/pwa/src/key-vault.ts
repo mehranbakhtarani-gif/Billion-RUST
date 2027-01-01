@@ -1,9 +1,11 @@
 import {
   createWrappedDek,
+  createWrappedDekV2,
   rewrapWrappedDek,
   unwrapDek,
   validateWrappedDekEnvelope,
   type KeyEnvelopeContext,
+  type KeyGenerationDescriptor,
   type WrappedDekEnvelope
 } from "./key-envelope.js";
 
@@ -31,8 +33,21 @@ export async function createWorkspaceKey(
   validatePassphraseBytes(passphrase);
   const salt = cryptoProvider.getRandomValues(new Uint8Array(16));
   const kek = await kdf.deriveKey(passphrase, salt);
-  const created = await createWrappedDek(kek, context, salt, cryptoProvider);
-  return created;
+  return createWrappedDek(kek, context, salt, cryptoProvider);
+}
+
+/** Creates a fresh v2 DEK and binds its immutable generation descriptor into the envelope AAD. */
+export async function createWorkspaceKeyV2(
+  passphrase: Uint8Array,
+  context: KeyEnvelopeContext,
+  generation: KeyGenerationDescriptor,
+  kdf: KdfKeyDeriver,
+  cryptoProvider: Crypto = globalThis.crypto
+): Promise<CreatedWorkspaceKey> {
+  validatePassphraseBytes(passphrase);
+  const salt = cryptoProvider.getRandomValues(new Uint8Array(16));
+  const kek = await kdf.deriveKey(passphrase, salt);
+  return createWrappedDekV2(kek, context, salt, generation, cryptoProvider);
 }
 
 export async function unlockWorkspaceKey(
@@ -48,8 +63,7 @@ export async function unlockWorkspaceKey(
   return unwrapDek(kek, context, envelope, cryptoProvider);
 }
 
-
-/** Changes the passphrase-derived KEK without changing the underlying DEK. */
+/** Changes the passphrase-derived KEK without changing the underlying DEK or generation descriptor. */
 export async function rewrapWorkspaceKey(
   currentPassphrase: Uint8Array,
   newPassphrase: Uint8Array,
