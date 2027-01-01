@@ -1,0 +1,82 @@
+import type { IndexedDbLocalStore } from "./indexeddb.js";
+import type { KeyEnvelopeContext } from "./key-envelope.js";
+import { createWorkspaceKey, type KdfKeyDeriver } from "./key-vault.js";
+import type { WorkspaceKeySession } from "./key-session.js";
+
+/** A lock coordinator must lock this session and notify sibling tabs. */
+export interface WorkspaceKeyLockCoordinator {
+  lock(): void;
+}
+
+/**
+ * Coordinates local key enrollment and unlock. A new envelope is persisted
+ * with insert-only semantics before any DEK is activated in the session.
+ */
+export class WorkspaceKeyLifecycle {
+  private generation = 0;
+  private readonly pendingCreations = new Set<string>();
+
+  constructor(
+    private readonly store: IndexedDbLocalStore,
+    private readonly session: WorkspaceKeySession,
+    private readonly lockCoordinator: WorkspaceKeyLockCoordinator
+  ) {}
+
+  async createAndActivate(
+    passphrase: Uint8Array,
+    context: KeyEnvelopeContext,
+    kdf: KdfKeyDeriver,
+    cryptoProvider: Crypto = globalThis.crypto
+  ): Promise<void> {
+    if (this.pendingCreations.has(context.envelopeId)) {
+      throw new Error("Workspace key creation is already in progress");
+    }
+    this.pendingCreations.add(context.envelopeId);
+    const operation = ++this.generation;
+    let persisted = false;
+    try {
+      const created = await createWorkspaceKey(passphrase, context, kdf, cryptoProvider);
+      if (operation !== this.generation) throw new Error("Workspace key creation was superseded");
+
+      await this.store.addKeyEnvelopeIfAbsent(context.envelopeId, created.envelope);
+      persisted = true;
+      if (operation !== this.generation) throw new Error("Workspace key creation was superseded");
+
+      // This also locks sibling tabs before the new DEK becomes active here.
+      this.lockCoordinator.lock();
+      this.session.activate(created.key);
+    } catch (error) {
+      if (persisted) {
+        try {
+          await this.store.deleteKeyEnvelope(context.envelopeId);
+        } catch {
+          throw new Error("Workspace key activation failed; persisted envelope cleanup also failed");
+        }
+      }
+      throw error;
+    } finally {
+      this.pendingCreations.delete(context.envelopeId);
+    }
+  }
+
+  async unlockFromStore(
+    passphrase: Uint8Array,
+    context: KeyEnvelopeContext,
+    kdf: KdfKeyDeriver,
+    cryptoProvider: Crypto = globalThis.crypto
+  ): Promise<void> {
+    if (this.pendingCreations.has(context.envelopeId)) {
+      throw new Error("Workspace key creation is still in progress");
+    }
+    const operation = ++this.generation;
+    const envelope = await this.store.readKeyEnvelope(context.envelopeId);
+    if (operation !== this.generation) throw new Error("Workspace key unlock was superseded");
+    if (!envelope) throw new Error("Workspace key envelope was not found");
+    await this.session.unlock(passphrase, context, envelope, kdf, cryptoProvider);
+  }
+
+  lock(): void {
+    this.generation += 1;
+    this.lockCoordinator.lock();
+  }
+}
