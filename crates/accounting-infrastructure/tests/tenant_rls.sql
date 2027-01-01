@@ -93,7 +93,7 @@ BEGIN
         ('tenants'), ('tenant_roles'), ('tenant_role_permissions'),
         ('tenant_memberships'), ('fiscal_periods'), ('accounts'), ('parties'),
         ('journal_entries'), ('journal_lines'), ('document_sequences'),
-        ('command_idempotency'), ('audit_events')
+        ('command_idempotency'), ('audit_events'), ('sync_operation_decisions')
       ) AS required(table_name)
       LEFT JOIN pg_class c ON c.relname = required.table_name
       LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
@@ -303,9 +303,32 @@ BEGIN
        OR has_table_privilege('billion_runtime_test', 'sync_operations', 'DELETE')
        OR has_table_privilege('billion_runtime_test', 'sync_operation_results', 'UPDATE')
        OR has_table_privilege('billion_runtime_test', 'sync_operation_results', 'DELETE')
+       OR has_table_privilege('billion_runtime_test', 'sync_operation_decisions', 'INSERT')
+       OR has_table_privilege('billion_runtime_test', 'sync_operation_decisions', 'UPDATE')
+       OR has_table_privilege('billion_runtime_test', 'sync_operation_decisions', 'DELETE')
        OR has_table_privilege('billion_runtime_test', 'tenant_devices', 'DELETE')
        OR has_table_privilege('billion_runtime_test', 'device_enrollment_challenges', 'DELETE') THEN
         RAISE EXCEPTION 'runtime role has an unexpected DELETE privilege';
     END IF;
 END;
 $$;
+
+
+-- Only the isolated validation workload may append terminal sync decisions.
+-- The API runtime can read outcomes but cannot manufacture central acceptance.
+CREATE ROLE billion_sync_validator_test NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO billion_sync_validator_test;
+GRANT SELECT ON sync_operations TO billion_sync_validator_test;
+GRANT INSERT ON sync_operation_decisions TO billion_sync_validator_test;
+DO $$
+BEGIN
+    IF NOT has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'INSERT')
+       OR has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'UPDATE')
+       OR has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'DELETE')
+       OR has_table_privilege('billion_runtime_test', 'sync_operation_decisions', 'INSERT') THEN
+        RAISE EXCEPTION 'sync decision writer role boundaries are invalid';
+    END IF;
+END;
+$$;
+DROP OWNED BY billion_sync_validator_test;
+DROP ROLE billion_sync_validator_test;
