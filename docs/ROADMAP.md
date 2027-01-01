@@ -3,7 +3,7 @@
 > **هدف این فایل:** مرجع واحد برای ثبت کارهای انجام‌شده، کارهای نیمه‌تمام و مسیر باقی‌مانده پروژه. این فایل باید در هر مرحله توسعه به‌روزرسانی شود؛ وضعیت‌ها بر اساس کد، تست و شواهد مخزن تعیین می‌شوند، نه صرفاً برنامه یا سند طراحی.
 
 - آخرین بازبینی: 2027-01-01
-- آخرین اصلاح CI مرورگری: Vitest به تست‌های واحد محدود شد؛ تست Playwright به اجرای مستقل منتقل شد؛ فرمان dev برای Vite اضافه شد. Runner مرورگری روی ubuntu-24.04 pin شد، چون Playwright 1.51 روی ubuntu-latest فعلی (26.04) وابستگی Chromium را نصب نمی‌کرد. اجرای مجدد CI در انتظار است.
+- آخرین اصلاح CI مرورگری: Vitest به تست‌های واحد محدود شد؛ تست Playwright به اجرای مستقل منتقل شد؛ فرمان dev برای Vite اضافه شد. Runner مرورگری روی ubuntu-24.04 pin شد، چون Playwright 1.51 روی ubuntu-latest فعلی (26.04) وابستگی Chromium را نصب نمی‌کرد. اجرای مجدد CI در انتظار است. prototype اولیه DEK envelope نیز اضافه شده و در CI بعدی اعتبارسنجی می‌شود.
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
 - HEAD پیش از آخرین اصلاح manifest: `3beff39ffc9c2604c05fda3875a31dc3bf399ab7`؛ اصلاح metadata crate در commit `5a854a6a943ba15b9fff83d42704a373a12414e6` ثبت شده و CI آن در حال اجراست.
@@ -172,6 +172,7 @@
 - [ ] تکمیل رمزنگاری تمام رکوردها، metadata و indexهای حساس و طراحی leakage-reviewed برای جست‌وجو؛ AES-GCM اولیه برای payloadهای revision/outbox و AAD متصل به tenant/device/record/schema/purpose ایجاد شده، اما indexها و همه metadataها هنوز پوشش کامل ندارند.
 - [ ] پیاده‌سازی Service Worker برای نصب، cache نسخه‌دار application shell و cold-start آفلاین؛ داده حسابداری حساس نباید در Cache API جایگزین store رمزنگاری‌شده شود.
 - [ ] طراحی و پیاده‌سازی key lifecycle مرورگر: generation، unlock، wrapping، persistence، recovery، rotation، lock/logout و device replacement.
+- [x] افزودن prototype اولیه envelope نسخه‌دار DEK/KEK در PWA: wrapping با AES-256-GCM، AAD متصل به tenant/device/envelope/purpose، ثبت salt و پارامترهای KDF و import کلید فعال به‌صورت non-extractable؛ تست round-trip و رد tampering/context mismatch اضافه شده است. این primitive هنوز production-ready نیست و KDF policy، orchestration، persistence، recovery، rotation و review امنیتی باز هستند.
 - [ ] پیاده‌سازی مدیریت quota، درخواست persistent storage، eviction، private browsing، multi-tab coordination و interrupted writes.
 - [ ] طراحی و پیاده‌سازی backup رمزنگاری‌شده و restore اعتبارسنجی‌شده/اتمیک مخصوص PWA.
 - [x] حذف مسیر عمومی `from_pool` و accessor عمومی `pool()` تا مصرف‌کننده نتواند store را با pool فاقد initialization/integrity check بسازد یا مستقیماً از مرز store عبور کند.
