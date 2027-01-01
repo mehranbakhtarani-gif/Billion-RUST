@@ -23,3 +23,10 @@ export {
   type KeyEnvelopeContext,
   type WrappedDekEnvelope
 } from "./key-envelope.js";
+
+export {
+  createWorkspaceKey,
+  unlockWorkspaceKey,
+  type CreatedWorkspaceKey,
+  type KdfKeyDeriver
+} from "./key-vault.js";
