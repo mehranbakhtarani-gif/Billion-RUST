@@ -1,7 +1,8 @@
-pub mod oidc;
-pub use oidc::{OidcBearerVerifier, OidcVerifierBuildError, OidcVerifierConfig};
 //! PostgreSQL adapters for the application-owned accounting ports.
 //! All operations establish transaction-local tenant scope before touching tenant data.
+
+pub mod oidc;
+pub use oidc::{OidcBearerVerifier, OidcVerifierBuildError, OidcVerifierConfig};
 use std::str::FromStr;
 
 use accounting_application::{
