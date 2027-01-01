@@ -61,7 +61,11 @@ pub trait JournalPostingAuthorizer: Send + Sync {
 /// until commit. Dropping an uncommitted adapter transaction must roll it back.
 #[async_trait]
 pub trait JournalPostingTransaction: Send {
-    /// Claim or replay a command key inside the posting transaction.\n    async fn claim_idempotency(&mut self, operation_key: &str, idempotency_key: &str, request_hash: &[u8; 32]) -> Result<IdempotencyClaim, IdempotencyError>;\n    /// Persist the stable response before the transaction commits.\n    async fn complete_idempotency(&mut self, operation_key: &str, idempotency_key: &str, request_hash: &[u8; 32], result: &crate::dto::JournalPostingResultDto) -> Result<(), RepositoryError>;\n    /// Re-check active membership and permission inside the same transaction as posting.
+    /// Claim or replay a command key inside the posting transaction.
+    async fn claim_idempotency(&mut self, operation_key: &str, idempotency_key: &str, request_hash: &[u8; 32]) -> Result<IdempotencyClaim, IdempotencyError>;
+    /// Persist the stable response before the transaction commits.
+    async fn complete_idempotency(&mut self, operation_key: &str, idempotency_key: &str, request_hash: &[u8; 32], result: &crate::dto::JournalPostingResultDto) -> Result<(), RepositoryError>;
+    /// Re-check active membership and permission inside the same transaction as posting.
     /// This closes the authorization-revocation race between preflight and commit.
     async fn authorize_posting(&mut self, actor_id: &str, journal_id: &str) -> Result<(), AuthorizationError>;
     async fn load_journal_for_update(&mut self, journal_id: &str) -> Result<Option<JournalEntry>, RepositoryError>;
