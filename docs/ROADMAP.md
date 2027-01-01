@@ -657,3 +657,21 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 
 
 تکمیل تست‌های مرزی زیرمرحله ۳۹: تست gap پس از رزرو موفق و شکست رمزنگاری شبیه‌سازی‌شده، و تخصیص آخرین مقدار uint64 همراه با رد درخواست بعدی اضافه شد. CI برای commit این تست‌ها باید جداگانه بررسی شود.
+
+
+## 40. طراحی اتصال احراز‌شدهٔ nonce namespace به نسل DEK و مهاجرت v1→v2
+
+- [x] تأیید شد که allocator مستقل زیرمرحلهٔ ۳۹ نباید مستقیماً به DEK نسخهٔ ۱ متصل شود؛ nonceهای تصادفی قبلی ممکن است با فضای prefix/counter جدید هم‌پوشانی داشته باشند.
+- [x] تعیین مرز مهاجرت امن بر پایهٔ DEK تازه، نه فعال‌سازی allocator روی DEK قدیمی.
+- [x] تعریف descriptor تغییرناپذیر شامل generationId و prefix چهار‌بایتی و الزام احراز آن در AAD envelope نسخهٔ ۲.
+- [x] تعیین سازگاری خواندن envelope/record نسخهٔ ۱ و الزام حفظ دقیق AAD قدیمی؛ نسخهٔ ۱ فقط برای خواندن و بدون تغییر معنای خاموش.
+- [x] تعیین record envelope نسخهٔ ۲ با generationId در AAD و دسترسی به allocator از طریق capability محدود، نه nonce یا generation دلخواه caller.
+- [x] تعیین توالی staged DEK rotation، رمزگذاری مجدد همهٔ revision/outbox/metadata، راستی‌آزمایی کامل و cutover اتمیک active-generation.
+- [x] تعیین رفتار crash، quota failure، rollback/restore و ممنوعیت بازگشت نسل قدیمی به حالت writable پس از cutover.
+- [x] تعیین اینکه KEK rewrap نسخهٔ ۲ باید descriptor و DEK را حفظ کند و nonce state را reset نکند.
+- [ ] بازبینی مستقل رمزنگاری و تصویب descriptor/AAD، بودجهٔ invocation و سیاست restore.
+- [ ] پیاده‌سازی envelope v2 و compatibility reader با تست tamper و mismatch.
+- [ ] پیاده‌سازی record v2 و capability امن اتصال به allocator.
+- [ ] پیاده‌سازی staged migration و cutover با crash/quota/restore fault injection و تست مرورگر واقعی.
+
+سند تکمیلی: `docs/architecture/adr-pwa-aes-gcm-nonce-lifecycle.md`. این زیرمرحله فقط طراحی را روشن می‌کند؛ هیچ مسیر رمزنگاری فعال یا ادعای production readiness اضافه نشده است. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
