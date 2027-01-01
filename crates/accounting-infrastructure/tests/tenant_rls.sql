@@ -11,6 +11,10 @@ CREATE ROLE billion_runtime_test LOGIN PASSWORD 'ci_runtime_only'
 GRANT CONNECT ON DATABASE billion_rust_test TO billion_runtime_test;
 GRANT USAGE ON SCHEMA public TO billion_runtime_test;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO billion_runtime_test;
+-- The API needs only the stable OIDC mapping; do not expose profile fields to
+-- the runtime SQL role until a concrete use case requires them.
+REVOKE SELECT ON app_users FROM billion_runtime_test;
+GRANT SELECT (id, identity_issuer, identity_subject) ON app_users TO billion_runtime_test;
 GRANT INSERT ON tenants TO billion_runtime_test;
 GRANT UPDATE (status, posted_by, posted_at, updated_at, version)
     ON journal_entries TO billion_runtime_test;
@@ -276,6 +280,12 @@ DROP ROLE billion_idempotency_test;
 -- reference data; UPDATE is limited to the posting state and idempotency rows.
 DO $$
 BEGIN
+    IF has_table_privilege('billion_runtime_test', 'app_users', 'SELECT')
+       OR NOT has_column_privilege('billion_runtime_test', 'app_users', 'identity_issuer', 'SELECT')
+       OR NOT has_column_privilege('billion_runtime_test', 'app_users', 'identity_subject', 'SELECT')
+       OR has_column_privilege('billion_runtime_test', 'app_users', 'display_name', 'SELECT') THEN
+        RAISE EXCEPTION 'runtime role has excessive app_users read privileges';
+    END IF;
     IF has_column_privilege('billion_runtime_test', 'tenant_memberships', 'status', 'UPDATE')
        OR has_column_privilege('billion_runtime_test', 'tenant_role_permissions', 'permission_key', 'UPDATE')
        OR has_column_privilege('billion_runtime_test', 'accounts', 'is_active', 'UPDATE')
