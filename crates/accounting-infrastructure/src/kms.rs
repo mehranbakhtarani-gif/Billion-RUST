@@ -18,6 +18,7 @@ const MAX_KEY_ID_LEN: usize = 128;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TenantKeyUnwrapError {
     KeyNotFound,
+    KeyRevoked,
     ProviderUnavailable,
     AccessDenied,
 }
@@ -97,6 +98,9 @@ where
         let status: String = row.try_get("status")
             .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
         tx.commit().await.map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        if status == "revoked" {
+            return Err(TenantKeyUnwrapError::KeyRevoked);
+        }
         if status != "active" && status != "retiring" {
             return Err(TenantKeyUnwrapError::KeyNotFound);
         }
@@ -130,6 +134,7 @@ where
         let key = self.keys.unwrap_tenant_data_key(tenant_id, key_id).await
             .map_err(|error| match error {
                 TenantKeyUnwrapError::KeyNotFound => PayloadDecryptionError::KeyUnavailable,
+                TenantKeyUnwrapError::KeyRevoked => PayloadDecryptionError::KeyRevoked,
                 TenantKeyUnwrapError::ProviderUnavailable | TenantKeyUnwrapError::AccessDenied =>
                     PayloadDecryptionError::ProviderUnavailable,
             })?;
