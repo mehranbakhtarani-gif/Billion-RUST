@@ -61,7 +61,7 @@ BEGIN
         RAISE EXCEPTION 'missing RLS or isolation policy: %', missing_rls;
     END IF;
 END;
-$;
+$$;
 
 
 -- Verify the database rejects changes to posted journal headers and lines.
