@@ -49,7 +49,7 @@ BEGIN
       ) AS required(table_name)
       LEFT JOIN pg_class c ON c.relname = required.table_name
       LEFT JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-      WHERE c.oid IS NULL OR NOT c.relrowsecurity
+      WHERE c.oid IS NULL OR n.oid IS NULL OR NOT c.relrowsecurity
          OR NOT EXISTS (
              SELECT 1 FROM pg_policies p
              WHERE p.schemaname = 'public'
@@ -85,9 +85,9 @@ INSERT INTO journal_entries
 VALUES
     ('00000000-0000-0000-0000-0000000000a1',
      '00000000-0000-0000-0000-0000000000f6', 1404, 'CI-POSTED-1', 14040910,
-     'posted', 'IRR', 0,
+     'draft', 'IRR', 0,
      '00000000-0000-0000-0000-0000000000d4',
-     '00000000-0000-0000-0000-0000000000d4', now());
+     NULL, NULL);
 
 INSERT INTO journal_lines
     (tenant_id, journal_id, line_number, account_id, debit_minor_units, credit_minor_units)
@@ -96,7 +96,14 @@ VALUES
      '00000000-0000-0000-0000-0000000000f6', 1,
      '00000000-0000-0000-0000-0000000000e5', 100, 0);
 
-DO $$
+UPDATE journal_entries
+   SET status = 'posted',
+       posted_by = '00000000-0000-0000-0000-0000000000d4',
+       posted_at = now()
+ WHERE tenant_id = '00000000-0000-0000-0000-0000000000a1'
+   AND id = '00000000-0000-0000-0000-0000000000f6';
+
+DO $
 BEGIN
     BEGIN
         UPDATE journal_entries
