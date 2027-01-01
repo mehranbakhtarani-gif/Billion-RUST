@@ -1,8 +1,8 @@
 //! PostgreSQL adapters for the application-owned accounting ports.
+//! All operations establish transaction-local tenant scope before touching tenant data.
 
 pub mod offline_grants;
 pub use offline_grants::{Ed25519OfflineGrantSignerAdapter, PgOfflineGrantRepository};
-//! All operations establish transaction-local tenant scope before touching tenant data.
 
 pub mod kms;
 pub use kms::{KmsBackedTenantPayloadDecryptor, KmsKeyUnwrapper, PgTenantDataKeyUnwrapper, TenantDataKeyUnwrapper, TenantKeyUnwrapError};
