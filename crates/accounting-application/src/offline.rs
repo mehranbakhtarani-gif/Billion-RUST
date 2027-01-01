@@ -48,6 +48,16 @@ pub struct LocalOperationEnvelope {
     pub dependencies: Vec<String>,
 }
 
+impl LocalOperationEnvelope {
+    /// Canonical bytes signed by the enrolled device key. The signature field
+    /// is cleared before serialization so it cannot sign itself.
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, LocalStoreError> {
+        let mut unsigned = self.clone();
+        unsigned.device_signature.clear();
+        serde_json::to_vec(&unsigned).map_err(|_| LocalStoreError::CorruptData)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LocalOutboxItem {
     pub envelope: LocalOperationEnvelope,
