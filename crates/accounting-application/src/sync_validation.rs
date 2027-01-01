@@ -206,8 +206,8 @@ where
             return Err(ValidationAttemptError::Rejected("journal_identity_or_state_mismatch".into()));
         }
         if snapshot.lines.is_empty() || snapshot.lines.len() > 10_000
-            || snapshot.document_number.trim().is_empty() || snapshot.document_number.len() > 120
-            || snapshot.description.len() > 8_000 {
+            || snapshot.document_number.trim().is_empty() || snapshot.document_number.len() > 512
+            || snapshot.description.len() > 16_384 {
             return Err(ValidationAttemptError::Rejected("journal_payload_limits_exceeded".into()));
         }
         let journal = snapshot.into_domain()
