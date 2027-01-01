@@ -60,19 +60,22 @@ Exact arithmetic and explicit validation are deterministic and dependency-free. 
 - Persistence, API, export formatting and UI rendering remain outside the domain service.
 
 
-## ADR-0004: Subsidiary Ledger Reconciliation
+## ADR-0004: Control-Account Party Attribution
 
-- Status: Implemented in feature branch; CI validation pending
-- Scope: reconcile receivables/payables control accounts with party-level journal balances
+- Status: Implemented in feature branch; CI passed
+- Scope: attribute receivables/payables control-account journal balances to stable party IDs
 
 ### Decision
 - Use stable `party_id` values as the only party identity in the domain; display names are resolved outside the domain.
 - Require explicit receivables and payables control-account codes. Validate that both accounts exist, are active, are distinct, and belong to Asset and Liability groups respectively.
-- Calculate party balances from the same selected, validated journal population and apply the exact same date-range, opening-snapshot, draft and closing-entry policies as the trial balance.
+- Calculate party totals from the same selected, validated journal population and apply the same date-range, opening-snapshot, draft and closing-entry policies as the trial balance.
 - Report missing party IDs as unassigned balances and non-empty IDs absent from the supplied party catalogue as unknown-party balances. Preserve per-party totals and source journal-line detail for auditability.
-- Use fixed-scale checked Money arithmetic. Do not apply the legacy 10 IRR tolerance or silently round/repair differences; reconciliation is exact.
+- Use fixed-scale checked Money arithmetic. Do not apply the legacy 10 IRR tolerance or silently round/repair differences.
+
+### Important limitation
+This is a GL party-attribution report, not an independent reconciliation against invoices, receipts, payments or a separately persisted subsidiary ledger. Because the party totals are derived from the same journal lines as the control-account balance, the aggregate equality check is not independent evidence that a separate subledger agrees with the GL. The report is useful for data-quality attribution (missing/unknown party IDs) and audit tracing only. A true independent reconciliation requires a separately defined source of subsidiary balances and its own application/infrastructure ports.
 
 ### Consequences and boundaries
-- The application adapter must provide the authoritative set of known party IDs and map legacy party names to stable IDs before calling the domain service.
+- The application adapter must provide the authoritative party-ID catalogue and map legacy party names to stable IDs before calling the domain service.
 - This slice is single-currency and GL-journal based. It does not read invoices, payments, persistence, or UI state.
-- Party labels and localization remain presentation/application responsibilities.
+- Party labels and localization remain application/presentation responsibilities.
