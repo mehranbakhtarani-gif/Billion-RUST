@@ -1,6 +1,6 @@
 import type { IndexedDbLocalStore } from "./indexeddb.js";
 import type { KeyEnvelopeContext } from "./key-envelope.js";
-import { createWorkspaceKey, type KdfKeyDeriver } from "./key-vault.js";
+import { createWorkspaceKey, rewrapWorkspaceKey, type KdfKeyDeriver } from "./key-vault.js";
 import type { WorkspaceKeySession } from "./key-session.js";
 
 /** A lock coordinator must lock this session and notify sibling tabs. */
@@ -73,6 +73,39 @@ export class WorkspaceKeyLifecycle {
     if (operation !== this.generation) throw new Error("Workspace key unlock was superseded");
     if (!envelope) throw new Error("Workspace key envelope was not found");
     await this.session.unlock(passphrase, context, envelope, kdf, cryptoProvider);
+  }
+
+  /**
+   * Changes the passphrase-derived KEK without changing the DEK or record
+   * ciphertext. The workspace is locked first and remains locked after the
+   * envelope is atomically replaced; callers must unlock with the new phrase.
+   */
+  async rewrapFromStore(
+    currentPassphrase: Uint8Array,
+    newPassphrase: Uint8Array,
+    context: KeyEnvelopeContext,
+    kdf: KdfKeyDeriver,
+    cryptoProvider: Crypto = globalThis.crypto
+  ): Promise<void> {
+    if (this.pendingCreations.has(context.envelopeId)) {
+      throw new Error("Workspace key creation is still in progress");
+    }
+    const operation = ++this.generation;
+    this.lockCoordinator.lock();
+
+    const current = await this.store.readKeyEnvelope(context.envelopeId);
+    if (operation !== this.generation) throw new Error("Workspace key rewrap was superseded");
+    if (!current) throw new Error("Workspace key envelope was not found");
+
+    const replacement = await rewrapWorkspaceKey(
+      currentPassphrase, newPassphrase, context, current, kdf, cryptoProvider
+    );
+    if (operation !== this.generation) throw new Error("Workspace key rewrap was superseded");
+
+    const replaced = await this.store.replaceKeyEnvelopeIfMatches(
+      context.envelopeId, current, replacement
+    );
+    if (!replaced) throw new Error("Workspace key envelope changed concurrently; rewrap was not saved");
   }
 
   /** Invalidates pending local work after the coordinator has applied a remote lock. */
