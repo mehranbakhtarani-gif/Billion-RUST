@@ -45,14 +45,18 @@ afterEach(() => {
 });
 
 describe("workspace PWA runtime composition", () => {
-  it("composes IndexedDB, KDF worker, key session and cross-tab lock lifecycle", async () => {
-    const kdf = createTestKdf();
+  it("uses a fresh, closed KDF worker for each derivation", async () => {
+    const workers: ReturnType<typeof createTestKdf>[] = [];
     const channel = new FakeChannel();
     const runtime = await createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "opaque-workspace-001",
       cryptoProvider: testCryptoProvider,
-      createKdfWorkerClient: () => kdf.client,
+      createKdfWorkerClient: () => {
+        const worker = createTestKdf();
+        workers.push(worker);
+        return worker.client;
+      },
       createLockChannel: (name) => {
         expect(name).toBe("billion-rust:workspace-key:v1:opaque-workspace-001");
         return channel;
@@ -63,24 +67,55 @@ describe("workspace PWA runtime composition", () => {
     await runtime.createAndActivate(passphrase, context);
     expect(runtime.state).toBe("unlocked");
     expect(await runtime.localStore.readKeyEnvelope(context.envelopeId)).toBeDefined();
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.isClosed()).toBe(true);
 
     runtime.lock();
     expect(runtime.state).toBe("locked");
 
     await runtime.unlockFromStore(passphrase, context);
     expect(runtime.state).toBe("unlocked");
+    expect(workers).toHaveLength(2);
+    expect(workers.every((worker) => worker.isClosed())).toBe(true);
 
     runtime.dispose();
     expect(runtime.state).toBe("locked");
     expect(channel.closed).toBe(true);
-    expect(kdf.isClosed()).toBe(true);
     expect(() => runtime.lock()).toThrow("disposed");
     await expect(runtime.unlockFromStore(passphrase, context)).rejects.toThrow("disposed");
   });
 
+  it("creates a fresh worker after a failed derivation and does not retry implicitly", async () => {
+    const workers: ReturnType<typeof createTestKdf>[] = [];
+    let failFirst = true;
+    const runtime = await createWorkspacePwaRuntime({
+      databaseName: "workspace-runtime-retry-" + crypto.randomUUID(),
+      opaqueWorkspaceChannelId: "opaque-workspace-retry",
+      cryptoProvider: testCryptoProvider,
+      createKdfWorkerClient: () => {
+        const worker = createTestKdf();
+        if (failFirst) {
+          failFirst = false;
+          worker.client.deriveKey = async () => { throw new Error("simulated worker failure"); };
+        }
+        workers.push(worker);
+        return worker.client;
+      }
+    });
+    runtimes.push(runtime);
+
+    await expect(runtime.createAndActivate(passphrase, context)).rejects.toThrow("simulated worker failure");
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.isClosed()).toBe(true);
+    expect(runtime.state).toBe("locked");
+
+    await runtime.createAndActivate(passphrase, context);
+    expect(workers).toHaveLength(2);
+    expect(workers.every((worker) => worker.isClosed())).toBe(true);
+    expect(runtime.state).toBe("unlocked");
+  });
+
   it("remote tab lock supersedes an in-flight key enrollment", async () => {
-    const firstKdf = createTestKdf();
-    const secondKdf = createTestKdf();
     const firstChannel = new FakeChannel();
     const secondChannel = new FakeChannel();
     firstChannel.peer = secondChannel;
@@ -90,14 +125,14 @@ describe("workspace PWA runtime composition", () => {
       databaseName: "workspace-runtime-race-a-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "shared-opaque-workspace",
       cryptoProvider: testCryptoProvider,
-      createKdfWorkerClient: () => firstKdf.client,
+      createKdfWorkerClient: () => createTestKdf().client,
       createLockChannel: () => firstChannel
     });
     const second = await createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-race-b-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "shared-opaque-workspace",
       cryptoProvider: testCryptoProvider,
-      createKdfWorkerClient: () => secondKdf.client,
+      createKdfWorkerClient: () => createTestKdf().client,
       createLockChannel: () => secondChannel
     });
     runtimes.push(first, second);
@@ -125,14 +160,12 @@ describe("workspace PWA runtime composition", () => {
   });
 
   it("cleans up resources when channel construction fails", async () => {
-    const kdf = createTestKdf();
     await expect(createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-failure-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "opaque-workspace-failure",
       cryptoProvider: testCryptoProvider,
-      createKdfWorkerClient: () => kdf.client,
+      createKdfWorkerClient: () => createTestKdf().client,
       createLockChannel: () => { throw new Error("channel unavailable"); }
     })).rejects.toThrow("channel unavailable");
-    expect(kdf.isClosed()).toBe(true);
   });
 });
