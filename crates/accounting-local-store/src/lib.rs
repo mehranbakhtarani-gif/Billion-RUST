@@ -3,6 +3,8 @@ pub mod cipher;
 #[rustfmt::skip]
 pub mod key_wrap;
 #[rustfmt::skip]
+pub mod device_identity;
+#[rustfmt::skip]
 mod store_impl {
 use std::str::FromStr;
 
