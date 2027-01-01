@@ -1,4 +1,5 @@
 use accounting_application::{
+    offline::LocalOperationEnvelope,
     ports::RepositoryError,
     sync_validation::{
         PendingSyncOperation, SyncTerminalDecision, SyncValidationContext,
@@ -97,6 +98,7 @@ impl SyncValidationRepository for PayloadInjectingRepository {
     ) -> Result<Vec<PendingSyncOperation>, RepositoryError> {
         let mut operations = self.inner.claim_pending(tenant_id, worker_id, limit, lease_seconds).await?;
         for operation in &mut operations {
+            operation.payload_hash = LocalOperationEnvelope::hash_payload(&self.ciphertext);
             operation.encrypted_payload = self.ciphertext.clone();
         }
         Ok(operations)
