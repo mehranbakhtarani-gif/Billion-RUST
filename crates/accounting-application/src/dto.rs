@@ -161,3 +161,13 @@ impl From<SubsidiaryReconciliationReport> for PartyAttributionReportDto {
         }
     }
 }
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalPostingResultDto {
+    pub journal_id: String,
+    pub document_number: String,
+    pub date: String,
+    pub status: String,
+    pub line_count: usize,
+}
