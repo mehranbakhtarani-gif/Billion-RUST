@@ -82,41 +82,35 @@ export async function createWrappedDek(
   if (!(salt instanceof Uint8Array) || salt.byteLength !== SALT_BYTES) {
     throw new TypeError("A 16-byte KDF salt is required");
   }
-  const rawDek = new Uint8Array(32);
+  const generatedDek = await cryptoProvider.subtle.generateKey(
+    { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]
+  );
+  const exported = new Uint8Array(await cryptoProvider.subtle.exportKey("raw", generatedDek));
   try {
-    cryptoProvider.getRandomValues(rawDek);
-    const extractableDek = await cryptoProvider.subtle.importKey(
-      "raw", rawDek, { name: "AES-GCM" }, true, ["encrypt", "decrypt"]
+    const nonce = cryptoProvider.getRandomValues(new Uint8Array(NONCE_BYTES));
+    const ciphertext = await cryptoProvider.subtle.encrypt(
+      { name: "AES-GCM", iv: nonce, additionalData: aad(context), tagLength: TAG_BITS },
+      kek,
+      exported
     );
-    const exported = new Uint8Array(await cryptoProvider.subtle.exportKey("raw", extractableDek));
-    try {
-      const nonce = cryptoProvider.getRandomValues(new Uint8Array(NONCE_BYTES));
-      const ciphertext = await cryptoProvider.subtle.encrypt(
-        { name: "AES-GCM", iv: nonce, additionalData: aad(context), tagLength: TAG_BITS },
-        kek,
-        exported
-      );
-      const key = await cryptoProvider.subtle.importKey(
-        "raw", exported, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]
-      );
-      return {
-        key,
-        envelope: {
-          version: ENVELOPE_VERSION,
-          kdf: KDF_ID,
-          memoryKiB: KDF_MEMORY_KIB,
-          iterations: KDF_ITERATIONS,
-          parallelism: KDF_PARALLELISM,
-          salt: Uint8Array.from(salt),
-          nonce,
-          ciphertext
-        }
-      };
-    } finally {
-      exported.fill(0);
-    }
+    const key = await cryptoProvider.subtle.importKey(
+      "raw", exported, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]
+    );
+    return {
+      key,
+      envelope: {
+        version: ENVELOPE_VERSION,
+        kdf: KDF_ID,
+        memoryKiB: KDF_MEMORY_KIB,
+        iterations: KDF_ITERATIONS,
+        parallelism: KDF_PARALLELISM,
+        salt: Uint8Array.from(salt),
+        nonce,
+        ciphertext
+      }
+    };
   } finally {
-    rawDek.fill(0);
+    exported.fill(0);
   }
 }
 
