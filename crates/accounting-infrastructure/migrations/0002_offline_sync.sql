@@ -32,6 +32,7 @@ CREATE TABLE sync_operations (
     received_at_server TIMESTAMPTZ NOT NULL DEFAULT now(),
     payload_hash BYTEA NOT NULL CHECK (octet_length(payload_hash) = 32),
     encrypted_payload BYTEA NOT NULL,
+    device_signature BYTEA NOT NULL CHECK (octet_length(device_signature) = 64),
     dependencies JSONB NOT NULL DEFAULT '[]'::jsonb,
     UNIQUE (tenant_id, operation_id),
     UNIQUE (tenant_id, device_id, device_sequence),
