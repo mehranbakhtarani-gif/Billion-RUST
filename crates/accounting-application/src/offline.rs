@@ -206,12 +206,16 @@ where
         let mut cursor = self.store.load_pull_cursor(context.tenant_id()).await
             .map_err(|_| "local_sync_cursor_unavailable".to_owned())?;
         loop {
+            let previous_cursor = cursor.clone();
             let page = self.transport.pull_page(context, device_id, cursor.as_deref(), batch_size).await?;
             if page.records.iter().any(|record| !authorization.permits_data_scope(&record.aggregate_type)) {
                 return Err("sync_data_scope_denied".into());
             }
             let more = page.has_more;
             cursor = page.next_cursor.clone();
+            if more && (cursor.is_none() || cursor == previous_cursor) {
+                return Err("sync_cursor_stalled".into());
+            }
             self.store.apply_pull_page(context.tenant_id(), &page).await
                 .map_err(|_| "local_pull_apply_failed".to_owned())?;
             summary.pulled_pages += 1;
