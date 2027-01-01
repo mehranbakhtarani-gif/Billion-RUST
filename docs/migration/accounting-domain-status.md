@@ -17,6 +17,8 @@ Last updated: 2027-01-01
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
 | Application layer / use cases | Implemented; CI passed | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
 | Infrastructure / PostgreSQL adapter | Implemented; restricted-role PostgreSQL 17 CI passed | SQLx tenant-scoped reads, party directory, transactional advisory-lock protocol, atomic posting/audit, rollback, tenant A/B isolation and pooled context reset under a non-owner LOGIN role |
+| Versioned PostgreSQL migrations | Implemented; CI validation pending | Embedded SQLx migrator, dedicated migration runner, `_sqlx_migrations` version/checksum tracking and repeat-run no-op check |
+| Signed numeric boundaries | Implemented; CI validation pending | `Money::parse` and PostgreSQL numeric decoding cover full signed `i128`; `NUMERIC(39,0)` boundary round-trip integration coverage |
 | Journal posting idempotency | Implemented; CI passed on prior slice | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request integration test included |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
@@ -45,9 +47,9 @@ Last updated: 2027-01-01
 
 - Added `accounting-infrastructure` with SQLx/PostgreSQL and a `PgAccountingStore` implementing the Application read, party-directory, authorizer and unit-of-work ports.
 - Every adapter transaction sets transaction-local `app.tenant_id`; IDs are validated as UUIDs and numeric amounts are decoded from text into exact `i128` values.
-- Posting re-checks `journal.post` inside the transaction, locks the journal and its lines, locks chart accounts and fiscal period, then writes posted state and an append-only audit event in the same transaction.
+- Posting re-checks `journal.post` inside the transaction, uses transaction-scoped advisory locks for membership, role permissions, journal, chart and fiscal period, then writes posted state and an append-only audit event in the same transaction.
 - Schema now explicitly stores `entry_kind`, accepts all Domain currency codes including `USDT`, limits scale to 0–9, and checks fiscal year against Jalali date.
-- PostgreSQL 17 CI creates a dedicated LOGIN role with `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, no table ownership and only the SELECT/INSERT/UPDATE privileges required by the adapter. The adapter uses transaction-scoped advisory locks for membership, role permissions, journal, chart and fiscal period instead of row-locking clauses that would require broader UPDATE privileges. The SQLx integration test connects as this role with a single pooled connection, checks tenant A/B chart isolation, checks unscoped queries see no tenant rows after transaction completion, and verifies tenant context is re-established correctly on pool reuse. The test also asserts the role cannot update membership, role permissions, chart, fiscal periods or journal lines, and cannot delete protected rows. All CI gates passed on commit `f8062b3218a54e1e06e59a3c6308d50211811ccd`, including formatting, workspace tests, Clippy, PostgreSQL migration/RLS, restricted-role verification and SQLx adapter integration. Numeric boundary tests, migration versioning and production role provisioning/secret rotation remain open. No production seed data was added.
+- PostgreSQL 17 CI creates a dedicated LOGIN role with `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, no table ownership and only the SELECT/INSERT/UPDATE privileges required by the adapter. The adapter uses transaction-scoped advisory locks for membership, role permissions, journal, chart and fiscal period instead of row-locking clauses that would require broader UPDATE privileges. The SQLx integration test connects as this role with a single pooled connection, checks tenant A/B chart isolation, checks unscoped queries see no tenant rows after transaction completion, and verifies tenant context is re-established correctly on pool reuse. The test also asserts the role cannot update membership, role permissions, chart, fiscal periods or journal lines, and cannot delete protected rows. All CI gates passed on commit `ebe3288da182f9d7cc372bff88b91050bc4d3503`, including formatting, workspace tests, Clippy, PostgreSQL migration/RLS, restricted-role verification and SQLx adapter integration. Versioned migration execution and full signed numeric boundary coverage are now implemented in the working branch and await CI validation. Production role provisioning/secret rotation remain open. No production seed data was added.
 
 ## Journal posting command boundary
 
@@ -57,3 +59,12 @@ Last updated: 2027-01-01
 - The transaction must lock/re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
 - Duplicate posting is rejected. Invalid journals, authorization failures and persistence errors must not commit partial changes.
 - Actor/timestamp audit is now written by the PostgreSQL adapter in the posting transaction. Approval workflow, draft creation/editing, reversal and period-close commands remain open work.
+
+
+## Versioned migrations and numeric boundaries
+
+- SQLx compile-time embedded migrations are executed by `cargo run -p accounting-infrastructure --bin migrate` using a migration-owner connection, not the restricted application role.
+- CI executes the migration runner twice on a clean PostgreSQL 17 database and verifies a single successful `_sqlx_migrations` record, proving idempotent no-op behavior on the second run.
+- Applied migration files are immutable; future schema changes require a new increasing version file.
+- `Money::parse` now uses an unsigned intermediate so the full `i128::MIN` negative magnitude is representable; positive/negative overflow is rejected.
+- SQLx numeric decoding remains exact text-to-`i128`. Tests cover both signed boundaries, adjacent overflow values and PostgreSQL `NUMERIC(39,0)` round trips.
