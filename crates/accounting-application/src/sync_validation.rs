@@ -67,6 +67,7 @@ pub enum SyncTerminalDecision {
 pub trait SyncValidationRepository: Send + Sync {
     async fn claim_pending(
         &self,
+        tenant_id: &str,
         worker_id: &str,
         limit: usize,
         lease_seconds: u32,
@@ -116,6 +117,7 @@ where
 
     pub async fn process_batch(
         &self,
+        tenant_id: &str,
         worker_id: &str,
         limit: usize,
         lease_seconds: u32,
@@ -123,9 +125,15 @@ where
         if worker_id.trim().is_empty() || limit == 0 || limit > 100 || !(10..=900).contains(&lease_seconds) {
             return Err(SyncValidationError::InvalidBatch);
         }
-        let operations = self.repository.claim_pending(worker_id, limit, lease_seconds).await?;
+        if tenant_id.trim().is_empty() {
+            return Err(SyncValidationError::InvalidBatch);
+        }
+        let operations = self.repository.claim_pending(tenant_id, worker_id, limit, lease_seconds).await?;
         let mut summary = SyncValidationSummary { claimed: operations.len(), ..Default::default() };
         for operation in operations {
+            if operation.tenant_id != tenant_id {
+                return Err(SyncValidationError::InvalidBatch);
+            }
             match self.validate_one(&operation).await {
                 Ok(decision) => {
                     let accepted = matches!(&decision, SyncTerminalDecision::AcceptedJournalDraft(_));
@@ -320,7 +328,7 @@ mod tests {
     }
     #[async_trait]
     impl SyncValidationRepository for FakeRepository {
-        async fn claim_pending(&self, _: &str, _: usize, _: u32) -> Result<Vec<PendingSyncOperation>, RepositoryError> {
+        async fn claim_pending(&self, _: &str, _: &str, _: usize, _: u32) -> Result<Vec<PendingSyncOperation>, RepositoryError> {
             Ok(vec![PendingSyncOperation {
                 tenant_id: "00000000-0000-0000-0000-000000000001".into(),
                 actor_id: "00000000-0000-0000-0000-000000000002".into(),
@@ -359,22 +367,11 @@ mod tests {
         })).unwrap()
     }
 
-    fn operation() -> PendingSyncOperation {
-        PendingSyncOperation {
-            tenant_id:"00000000-0000-0000-0000-000000000001".into(),
-            actor_id:"00000000-0000-0000-0000-000000000002".into(),
-            device_id:"00000000-0000-0000-0000-000000000003".into(),
-            operation_id:"00000000-0000-0000-0000-000000000004".into(),
-            aggregate_type:"journal".into(), aggregate_id:"journal-1".into(),
-            aggregate_revision:1, schema_version:1, encrypted_payload:vec![1],
-        }
-    }
-
     #[tokio::test]
     async fn accepts_only_a_valid_draft_after_decryption_and_domain_validation() {
         let repo = FakeRepository { decision: Arc::new(Mutex::new(None)) };
         let service = SyncValidationService::new(repo.clone(), FakeDecryptor(snapshot("journal-1", "1000")));
-        let result = service.process_batch("worker-a", 10, 60).await.unwrap();
+        let result = service.process_batch("00000000-0000-0000-0000-000000000001", "worker-a", 10, 60).await.unwrap();
         assert_eq!(result.accepted, 1);
         assert!(matches!(repo.decision.lock().unwrap().as_ref(), Some(SyncTerminalDecision::AcceptedJournalDraft(_))));
     }
@@ -384,7 +381,7 @@ mod tests {
         for payload in [snapshot("other-journal", "1000"), snapshot("journal-1", "900")] {
             let repo = FakeRepository { decision: Arc::new(Mutex::new(None)) };
             let service = SyncValidationService::new(repo.clone(), FakeDecryptor(payload));
-            let result = service.process_batch("worker-a", 10, 60).await.unwrap();
+            let result = service.process_batch("00000000-0000-0000-0000-000000000001", "worker-a", 10, 60).await.unwrap();
             assert_eq!(result.rejected, 1);
             assert!(matches!(repo.decision.lock().unwrap().as_ref(), Some(SyncTerminalDecision::Rejected { .. })));
         }
