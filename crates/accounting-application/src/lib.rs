@@ -28,3 +28,7 @@ pub use offline_authorization::{
     OfflineAuthorizationError, OfflineAuthorizationGrant, OfflineAuthorizationVerifier,
     OfflineGrantBinding, TrustedOfflineTime, VerifiedOfflineAuthorization,
 };
+
+pub mod sync_validation;
+
+pub use sync_validation::{PendingSyncOperation, PayloadDecryptionError, SyncTerminalDecision, SyncValidationContext, SyncValidationError, SyncValidationRepository, SyncValidationService, SyncValidationSummary, TenantPayloadDecryptor};
