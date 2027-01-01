@@ -75,7 +75,8 @@ async fn trial_balance<R>(
   AuthenticationError::VerifierUnavailable=>ApiError::unavailable(),
  })?;
  let context=state.tenant_identity.resolve_active_membership(identity.issuer(),identity.subject(),&tenant_id)
-  .await.map_err(|_|ApiError::internal())?.ok_or_else(ApiError::forbidden)?;
+  .await.map_err(|error| if error.code == "invalid_identifier" { ApiError::bad_request("invalid_tenant_id") } else { ApiError::internal() })?
+  .ok_or_else(ApiError::forbidden)?;
  if !state.tenant_identity.has_permission(&context,"ledger.trial_balance.read").await.map_err(|_|ApiError::internal())? {
   return Err(ApiError::forbidden());
  }
