@@ -62,13 +62,13 @@ export async function createWorkspacePwaRuntime(
       localStore: store,
       session,
       get state() { return session.state; },
-      createAndActivate(passphrase, context) {
+      async createAndActivate(passphrase, context) {
         assertActive();
-        return lifecycle.createAndActivate(passphrase, context, kdf!, cryptoProvider);
+        await lifecycle.createAndActivate(passphrase, context, kdf!, cryptoProvider);
       },
-      unlockFromStore(passphrase, context) {
+      async unlockFromStore(passphrase, context) {
         assertActive();
-        return lifecycle.unlockFromStore(passphrase, context, kdf!, cryptoProvider);
+        await lifecycle.unlockFromStore(passphrase, context, kdf!, cryptoProvider);
       },
       lock() {
         assertActive();
