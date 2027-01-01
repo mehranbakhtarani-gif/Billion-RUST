@@ -142,6 +142,10 @@ Security and correctness changes required during reimplementation:
 - Legacy local-folder JSON backups are not accepted as the production security format. New backups must be authenticated and encrypted, versioned, integrity checked, and restored into an isolated staging transaction before activation.
 - The legacy local-storage mirror and IndexedDB recovery behavior is retained as a browser-adapter capability, not as the source of truth for the durable SQLite client.
 
+## Central decryption and key authority
+
+The server-side acceptance path requires a tenant DEK that is decryptable by a narrowly scoped validation worker. The current device passcode-wrapped DEK is a local unlock envelope only; it does not grant the server decryption capability. The selected KMS-backed key authority, device delivery, key versioning, rotation, and threat-model consequences are specified in [ADR-0007](adr/0007-server-readable-tenant-data-keys.md). Until that lifecycle and the validation worker are implemented, the inbox remains pending_validation and no accepted cursor is advanced.
+
 ## Implementation status of offline / sync / security work
 
 Implemented in the target branch:
