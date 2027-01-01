@@ -46,7 +46,7 @@ impl SqliteLocalStore {
                 payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
                 encrypted_payload BLOB NOT NULL,
                 source_operation_id TEXT NOT NULL,
-                state TEXT NOT NULL CHECK (state IN ('local_draft','locally_committed_pending_sync','server_accepted')),
+                state TEXT NOT NULL CHECK (state IN ('local_draft','locally_committed_pending_sync','sync_in_progress','submitted_pending_validation','server_accepted','conflict','rejected')),
                 PRIMARY KEY (tenant_id, aggregate_type, aggregate_id, revision),
                 UNIQUE (tenant_id, source_operation_id)
              )"
@@ -61,7 +61,7 @@ impl SqliteLocalStore {
                 payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
                 envelope_json TEXT NOT NULL,
                 state TEXT NOT NULL CHECK (state IN
-                  ('local_draft','locally_committed_pending_sync','sync_in_progress','server_accepted','conflict','rejected')),
+                  ('local_draft','locally_committed_pending_sync','sync_in_progress','submitted_pending_validation','server_accepted','conflict','rejected')),
                 attempts INTEGER NOT NULL DEFAULT 0,
                 last_error_code TEXT,
                 server_result_json TEXT,
@@ -97,6 +97,7 @@ fn parse_local_state(value: &str) -> Result<LocalCommitState, LocalStoreError> {
         "local_draft" => Ok(LocalCommitState::Draft),
         "locally_committed_pending_sync" => Ok(LocalCommitState::CommittedPendingSync),
         "sync_in_progress" => Ok(LocalCommitState::SyncInProgress),
+        "submitted_pending_validation" => Ok(LocalCommitState::SubmittedPendingValidation),
         "server_accepted" => Ok(LocalCommitState::ServerAccepted),
         "conflict" => Ok(LocalCommitState::Conflict),
         "rejected" => Ok(LocalCommitState::Rejected),
@@ -283,24 +284,30 @@ impl LocalAccountingStore for SqliteLocalStore {
 
     async fn apply_sync_result(&self, result: &SyncPushResult) -> Result<(), LocalStoreError> {
         let state = match &result.disposition {
+            SyncDisposition::PendingValidation { .. } => "submitted_pending_validation",
             SyncDisposition::Accepted { .. } => "server_accepted",
             SyncDisposition::Conflict { .. } => "conflict",
             SyncDisposition::Rejected { .. } => "rejected",
             SyncDisposition::Retryable { .. } => "locally_committed_pending_sync",
         };
         let result_json = serde_json::to_string(result).map_err(|_| LocalStoreError::CorruptData)?;
+        let error_code = match &result.disposition {
+            SyncDisposition::Conflict { code, .. } | SyncDisposition::Rejected { code, .. } |
+            SyncDisposition::Retryable { code } => Some(code.as_str()),
+            SyncDisposition::PendingValidation { .. } | SyncDisposition::Accepted { .. } => None,
+        };
+        let mut tx = self.pool.begin().await.map_err(db)?;
         let update = sqlx::query(
             "UPDATE local_outbox SET state=?, server_result_json=?,
              last_error_code=? WHERE operation_id=? AND payload_hash=?"
-        ).bind(state).bind(result_json)
-         .bind(match &result.disposition {
-            SyncDisposition::Conflict { code, .. } | SyncDisposition::Rejected { code, .. } |
-            SyncDisposition::Retryable { code } => Some(code.as_str()),
-            SyncDisposition::Accepted { .. } => None,
-         }).bind(&result.operation_id).bind(result.payload_hash.to_vec())
-         .execute(&self.pool).await.map_err(db)?;
+        ).bind(state).bind(result_json).bind(error_code)
+         .bind(&result.operation_id).bind(result.payload_hash.to_vec())
+         .execute(&mut *tx).await.map_err(db)?;
         if update.rows_affected() != 1 { return Err(LocalStoreError::NotFound); }
-        Ok(())
+        sqlx::query(
+            "UPDATE local_aggregates SET state=? WHERE source_operation_id=?"
+        ).bind(state).bind(&result.operation_id).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
     }
 
     async fn load_pull_cursor(&self, tenant_id: &str) -> Result<Option<String>, LocalStoreError> {
