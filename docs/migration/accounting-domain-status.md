@@ -73,7 +73,7 @@ Last updated: 2027-01-01
 
 ## HTTP API boundary
 
-- `crates/accounting-api` is a Presentation adapter and depends on Application and Domain contracts; it does not depend on SQLx or PostgreSQL implementations.
+- `crates/accounting-api` is a Presentation adapter and depends on Application contracts only at runtime; Domain is a test-only dependency. It does not depend on SQLx or PostgreSQL implementations.
 - `IdentityAuthenticator` is an injected provider-neutral contract. Only a concrete OIDC adapter that validates signature, issuer, audience, expiry, not-before, allowed algorithms and trusted JWKS may return `VerifiedIdentity`.
 - Application owns `TenantIdentityRepository`; PostgreSQL resolves exact issuer + subject to an active local user and active tenant membership under transaction-local RLS scope, then reads current permission keys from the database.
 - `GET /v1/tenants/{tenant_id}/reports/trial-balance` requires `ledger.trial_balance.read`. Draft and closing-entry inclusion are denied unless their additional permissions are present.
