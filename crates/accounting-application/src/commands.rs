@@ -4,12 +4,32 @@ use accounting_domain::{
     journal::JournalStatus,
     validation::PostingPolicy,
 };
+use sha2::{Digest, Sha256};
 use crate::{
     context::AuthenticatedContext,
     dto::JournalPostingResultDto,
-    ports::{AccountingUnitOfWork, JournalPostingAuthorizer},
+    ports::{AccountingUnitOfWork, IdempotencyClaim, IdempotencyError, JournalPostingAuthorizer},
     queries::ApplicationError,
 };
+
+const POST_OPERATION: &str = "journal.post.v1";
+
+fn posting_request_hash(journal_id: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(POST_OPERATION.as_bytes());
+    hasher.update([0]);
+    hasher.update((journal_id.len() as u64).to_be_bytes());
+    hasher.update(journal_id.as_bytes());
+    hasher.finalize().into()
+}
+
+fn map_idempotency_error(error: IdempotencyError) -> ApplicationError {
+    match error {
+        IdempotencyError::KeyConflict => ApplicationError::IdempotencyKeyConflict,
+        IdempotencyError::InProgress => ApplicationError::IdempotencyInProgress,
+        IdempotencyError::Repository(error) => ApplicationError::Repository(error),
+    }
+}
 
 /// Commands that change journal state. Tenant and actor context is created by
 /// authenticated server middleware, not accepted as raw UI permission claims.
@@ -28,24 +48,36 @@ where
         Self { unit_of_work, authorizer, posting_policy }
     }
 
-    /// Validate and post a draft in one tenant-scoped atomic unit of work.
+    /// Validate and post a draft atomically. A repeated key with the same
+    /// semantic request replays the original response; a different request conflicts.
     pub async fn post_draft(
         &self,
         context: &AuthenticatedContext,
         journal_id: &str,
+        idempotency_key: &str,
     ) -> Result<JournalPostingResultDto, ApplicationError> {
         if journal_id.trim().is_empty() {
             return Err(ApplicationError::InvalidCommand { field: "journal_id" });
         }
+        if idempotency_key.trim().is_empty() || idempotency_key.len() > 128 {
+            return Err(ApplicationError::InvalidCommand { field: "idempotency_key" });
+        }
         self.authorizer.authorize_posting(context, journal_id).await
             .map_err(ApplicationError::Authorization)?;
 
+        let request_hash = posting_request_hash(journal_id);
         let mut tx = self.unit_of_work.begin_transaction(context).await?;
         let outcome = async {
-            // Authorize again under the transaction's tenant scope so a revoked
-            // membership/permission cannot race the posting commit.
+            // Authorization is rechecked before exposing even a stored replay.
             tx.authorize_posting(context.actor_id(), journal_id).await
                 .map_err(ApplicationError::Authorization)?;
+
+            match tx.claim_idempotency(POST_OPERATION, idempotency_key, &request_hash).await
+                .map_err(map_idempotency_error)? {
+                IdempotencyClaim::Replay(result) => return Ok(result),
+                IdempotencyClaim::Acquired => {}
+            }
+
             let mut journal = tx.load_journal_for_update(journal_id).await?
                 .ok_or_else(|| ApplicationError::JournalNotFound { journal_id: journal_id.to_owned() })?;
             if journal.status == JournalStatus::Posted {
@@ -59,13 +91,15 @@ where
 
             journal.status = JournalStatus::Posted;
             tx.save_posted_journal(&journal).await?;
-            Ok(JournalPostingResultDto {
+            let result = JournalPostingResultDto {
                 journal_id: journal.id,
                 document_number: journal.document_number,
                 date: journal.date.format(),
                 status: "posted".to_owned(),
                 line_count: journal.lines.len(),
-            })
+            };
+            tx.complete_idempotency(POST_OPERATION, idempotency_key, &request_hash, &result).await?;
+            Ok(result)
         }.await;
 
         match outcome {
@@ -78,7 +112,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::{collections::HashMap, sync::{Arc, Mutex}};
     use accounting_domain::{
         account::{Account, AccountGroup, AccountLevel, AccountNormalSide, ChartOfAccounts},
         date::JalaliDate,
@@ -88,7 +122,7 @@ mod tests {
     };
     use crate::{
         context::AuthenticatedContext,
-        ports::{AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer, JournalPostingTransaction, RepositoryError},
+        ports::{AccountingUnitOfWork, AuthorizationError, IdempotencyClaim, IdempotencyError, JournalPostingAuthorizer, JournalPostingTransaction, RepositoryError},
     };
 
     struct AllowPosting;
@@ -105,8 +139,8 @@ mod tests {
     }
 
     #[derive(Clone)]
-    struct MemoryUnitOfWork { journal: Arc<Mutex<JournalEntry>>, chart: ChartOfAccounts, period: FiscalPeriod }
-    struct MemoryTransaction { journal: JournalEntry, store: Arc<Mutex<JournalEntry>>, chart: ChartOfAccounts, period: FiscalPeriod }
+    struct MemoryUnitOfWork { journal: Arc<Mutex<JournalEntry>>, idempotency: Arc<Mutex<HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>>>, chart: ChartOfAccounts, period: FiscalPeriod }
+    struct MemoryTransaction { journal: JournalEntry, store: Arc<Mutex<JournalEntry>>, idempotency: HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>, idempotency_store: Arc<Mutex<HashMap<String, ([u8; 32], Option<JournalPostingResultDto>)>>>, chart: ChartOfAccounts, period: FiscalPeriod }
 
     #[async_trait::async_trait]
     impl JournalPostingTransaction for MemoryTransaction {
@@ -124,7 +158,7 @@ mod tests {
             self.journal = journal.clone(); Ok(())
         }
         async fn commit(self: Box<Self>) -> Result<(), RepositoryError> {
-            *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone(); Ok(())
+            *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone();\n            *self.idempotency_store.lock().expect("memory idempotency mutex poisoned") = self.idempotency.clone(); Ok(())
         }
         async fn rollback(self: Box<Self>) -> Result<(), RepositoryError> { Ok(()) }
     }
@@ -133,7 +167,7 @@ mod tests {
     impl AccountingUnitOfWork for MemoryUnitOfWork {
         async fn begin_transaction(&self, _context: &AuthenticatedContext) -> Result<Box<dyn JournalPostingTransaction>, RepositoryError> {
             let journal = self.journal.lock().expect("memory store mutex poisoned").clone();
-            Ok(Box::new(MemoryTransaction { journal, store: Arc::clone(&self.journal), chart: self.chart.clone(), period: self.period }))
+            let idempotency = self.idempotency.lock().expect("memory idempotency mutex poisoned").clone();\n            Ok(Box::new(MemoryTransaction { journal, store: Arc::clone(&self.journal), idempotency, idempotency_store: Arc::clone(&self.idempotency), chart: self.chart.clone(), period: self.period }))
         }
     }
 
@@ -158,7 +192,7 @@ mod tests {
         }
     }
     fn memory_uow(journal: JournalEntry) -> MemoryUnitOfWork {
-        MemoryUnitOfWork { journal: Arc::new(Mutex::new(journal)), chart: fixture_chart(), period: FiscalPeriod::new(1404, None) }
+        MemoryUnitOfWork { journal: Arc::new(Mutex::new(journal)), idempotency: Arc::new(Mutex::new(HashMap::new())), chart: fixture_chart(), period: FiscalPeriod::new(1404, None) }
     }
     fn context() -> AuthenticatedContext { AuthenticatedContext::new("tenant-test", "actor-test").unwrap() }
     fn command(uow: MemoryUnitOfWork, auth: impl JournalPostingAuthorizer) -> JournalCommands<MemoryUnitOfWork, impl JournalPostingAuthorizer> {
@@ -168,7 +202,7 @@ mod tests {
     #[tokio::test]
     async fn posts_valid_draft_and_returns_application_dto() {
         let uow = memory_uow(fixture_journal()); let command = command(uow.clone(), AllowPosting);
-        let result = command.post_draft(&context(), "journal-1").await.unwrap();
+        let result = command.post_draft(&context(), "journal-1", "test-key-1").await.unwrap();
         assert_eq!(result.status, "posted"); assert_eq!(result.line_count, 2);
         assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Posted);
     }
