@@ -489,3 +489,17 @@
 - [ ] افزودن تست browser-level برای تب‌های واقعی، lock/unlock هم‌زمان و رفتار درخواست‌های IDB در حال اجرا.
 - [ ] بررسی کامل lifecycle و security review؛ عملیات I/O در حال اجرا ممکن است کامل شود، اما نتیجهٔ lease باطل‌شده پذیرفته نمی‌شود.
 - UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 28. یکپارچه‌سازی ذخیره و فعال‌سازی کلید workspace در PWA — prototype
+
+- [x] افزودن `addKeyEnvelopeIfAbsent()` با عملیات IndexedDB `add` تا مسیر enrollment نتواند envelope موجود را ناخواسته بازنویسی کند.
+- [x] افزودن `WorkspaceKeyLifecycle.createAndActivate()`؛ DEK فقط پس از تکمیل موفق تراکنش ذخیره envelope فعال می‌شود.
+- [x] قفل محلی و انتشار رویداد قفل به تب‌های دیگر، پیش از فعال‌سازی DEK جدید انجام می‌شود.
+- [x] در صورت supersede شدن یا شکست فعال‌سازی پس از persistence، حذف envelope تازه‌ساخته‌شده به‌صورت best-effort انجام می‌شود؛ شکست cleanup صریح گزارش می‌شود.
+- [x] افزودن `unlockFromStore()` برای خواندن envelope ذخیره‌شده و بازکردن نشست از طریق مسیر احراز اصالت موجود؛ envelope مفقود یا passphrase اشتباه نشست را باز نمی‌کند.
+- [x] افزودن تست برای ترتیب persist-before-activate، عدم overwrite، lock حین persistence، unlock موفق/ناموفق و نبود envelope.
+- [ ] اجرای PWA CI روی HEAD جدید و بررسی نتیجهٔ واقعی تست‌ها.
+- [ ] اتصال lifecycle به composition root واقعی برنامه، logout، tenant switch و تمام مسیرهای قفل؛ فعلاً این یک API زیرساختی است و UI/runtime bootstrap اضافه نشده است.
+- [ ] تکمیل recovery، rotation، passphrase policy، nonce lifecycle، تست مرورگری چندتب و بررسی امنیتی مستقل.
+- UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
