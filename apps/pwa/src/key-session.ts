@@ -1,0 +1,68 @@
+import { unlockWorkspaceKey, type KdfKeyDeriver } from "./key-vault.js";
+import type { KeyEnvelopeContext, WrappedDekEnvelope } from "./key-envelope.js";
+
+export type WorkspaceKeySessionState = "locked" | "unlocking" | "unlocked";
+
+function assertActiveDek(key: CryptoKey): void {
+  if (key.type !== "secret" || key.algorithm.name !== "AES-GCM" ||
+      key.extractable || !key.usages.includes("encrypt") || !key.usages.includes("decrypt")) {
+    throw new TypeError("A non-extractable AES-GCM workspace DEK is required");
+  }
+}
+
+/** Holds only the active non-extractable DEK handle in memory. */
+export class WorkspaceKeySession {
+  private generation = 0;
+  private activeKey: CryptoKey | undefined;
+  private currentState: WorkspaceKeySessionState = "locked";
+
+  get state(): WorkspaceKeySessionState {
+    return this.currentState;
+  }
+
+  getKey(): CryptoKey {
+    if (this.currentState !== "unlocked" || !this.activeKey) {
+      throw new Error("Workspace key session is locked");
+    }
+    return this.activeKey;
+  }
+
+  activate(key: CryptoKey): void {
+    assertActiveDek(key);
+    this.generation += 1;
+    this.activeKey = key;
+    this.currentState = "unlocked";
+  }
+
+  async unlock(
+    passphrase: Uint8Array,
+    context: KeyEnvelopeContext,
+    envelope: WrappedDekEnvelope,
+    kdf: KdfKeyDeriver,
+    cryptoProvider: Crypto = globalThis.crypto
+  ): Promise<void> {
+    const operation = ++this.generation;
+    this.activeKey = undefined;
+    this.currentState = "unlocking";
+    try {
+      const key = await unlockWorkspaceKey(passphrase, context, envelope, kdf, cryptoProvider);
+      if (operation !== this.generation) {
+        throw new Error("Workspace key unlock was superseded");
+      }
+      this.activeKey = key;
+      this.currentState = "unlocked";
+    } catch (error) {
+      if (operation === this.generation) {
+        this.activeKey = undefined;
+        this.currentState = "locked";
+      }
+      throw error;
+    }
+  }
+
+  lock(): void {
+    this.generation += 1;
+    this.activeKey = undefined;
+    this.currentState = "locked";
+  }
+}
