@@ -65,10 +65,8 @@ describe("versioned DEK envelope prototype", () => {
       ciphertext: tampered.buffer
     })).rejects.toThrow("authentication failed");
 
-    await expect(unwrapDek(wrappingKey, context, {
-      ...created.envelope,
-      iterations: 99 as 2
-    })).rejects.toThrow("malformed");
+    const unsupported = { ...created.envelope, iterations: 99 } as unknown as typeof created.envelope;
+    await expect(unwrapDek(wrappingKey, context, unsupported)).rejects.toThrow("malformed");
   });
 
   it("rejects an extractable or non-AES-GCM KEK", async () => {
