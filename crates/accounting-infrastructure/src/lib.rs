@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use accounting_application::{
     context::AuthenticatedContext,
-    offline::{LocalOperationEnvelope, PulledRecord, SyncDisposition, SyncIngressRepository, SyncPullPage, SyncPushResult},
+    offline::{DeviceEnrollmentChallenge, DeviceEnrollmentRepository, DeviceEnrollmentRequest, EnrolledDevice, LocalOperationEnvelope, PulledRecord, SyncDisposition, SyncIngressRepository, SyncPullPage, SyncPushResult},
     ports::{
         AccountingReadRepository, AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer,
         JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError, IdempotencyClaim, IdempotencyError, TenantIdentityRepository,
@@ -26,6 +26,7 @@ use accounting_domain::{
 use async_trait::async_trait;
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
+use rand_core::{OsRng, RngCore};
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
@@ -778,5 +779,148 @@ impl SyncIngressRepository for PgAccountingStore {
             next_cursor: Some(next_cursor.to_string()),
             has_more,
         })
+    }
+}
+
+#[async_trait]
+impl DeviceEnrollmentRepository for PgAccountingStore {
+    async fn create_challenge(
+        &self,
+        context: &AuthenticatedContext,
+        device_id: &str,
+    ) -> Result<DeviceEnrollmentChallenge, RepositoryError> {
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let device = parse_uuid(device_id, "device_id")?;
+        let mut nonce = vec![0u8; 32];
+        OsRng.fill_bytes(&mut nonce);
+        let challenge_id = Uuid::new_v4();
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let permitted: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM tenant_memberships m
+                JOIN tenants t ON t.id=m.tenant_id
+                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active'
+                  AND t.status='active' AND rp.permission_key='device.enroll'
+            )"
+        ).bind(tenant).bind(actor).fetch_one(&mut *tx).await)?;
+        if !permitted { return Err(repository_error("forbidden", "device.enroll permission is required")); }
+        let existing: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM tenant_devices WHERE tenant_id=$1 AND device_id=$2 AND revoked_at IS NULL)"
+        ).bind(tenant).bind(device).fetch_one(&mut *tx).await)?;
+        if existing { return Err(repository_error("device_already_enrolled", "device is already enrolled")); }
+        let expires_at: i64 = database(sqlx::query_scalar(
+            "INSERT INTO device_enrollment_challenges
+             (tenant_id, challenge_id, actor_user_id, device_id, nonce, expires_at)
+             VALUES ($1,$2,$3,$4,$5,now()+interval '5 minutes')
+             RETURNING floor(extract(epoch from expires_at))::bigint"
+        ).bind(tenant).bind(challenge_id).bind(actor).bind(device).bind(&nonce)
+         .fetch_one(&mut *tx).await)?;
+        database(tx.commit().await)?;
+        Ok(DeviceEnrollmentChallenge {
+            challenge_id: challenge_id.to_string(),
+            tenant_id: tenant.to_string(),
+            actor_id: actor.to_string(),
+            device_id: device.to_string(),
+            nonce,
+            expires_at_unix: u64::try_from(expires_at)
+                .map_err(|_| repository_error("invalid_challenge", "challenge expiry is invalid"))?,
+        })
+    }
+
+    async fn complete_enrollment(
+        &self,
+        context: &AuthenticatedContext,
+        request: &DeviceEnrollmentRequest,
+    ) -> Result<EnrolledDevice, RepositoryError> {
+        if request.label.trim().is_empty() || request.label.trim().len() > 120
+            || request.signing_public_key.len() != 32 || request.proof_signature.len() != 64 {
+            return Err(repository_error("invalid_device_enrollment", "device label, public key or proof is invalid"));
+        }
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let device = parse_uuid(&request.device_id, "device_id")?;
+        let challenge_id = parse_uuid(&request.challenge_id, "challenge_id")?;
+        let public_bytes: [u8; 32] = request.signing_public_key.as_slice().try_into()
+            .map_err(|_| repository_error("invalid_device_key", "Ed25519 public key must be 32 bytes"))?;
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&public_bytes)
+            .map_err(|_| repository_error("invalid_device_key", "Ed25519 public key is invalid"))?;
+        let signature = ed25519_dalek::Signature::from_slice(&request.proof_signature)
+            .map_err(|_| repository_error("invalid_device_signature", "enrollment proof is malformed"))?;
+
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let permitted: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM tenant_memberships m
+                JOIN tenants t ON t.id=m.tenant_id
+                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active'
+                  AND t.status='active' AND rp.permission_key='device.enroll'
+            )"
+        ).bind(tenant).bind(actor).fetch_one(&mut *tx).await)?;
+        if !permitted { return Err(repository_error("forbidden", "device.enroll permission is required")); }
+
+        let challenge = database(sqlx::query(
+            "SELECT nonce FROM device_enrollment_challenges
+             WHERE tenant_id=$1 AND challenge_id=$2 AND actor_user_id=$3
+               AND device_id=$4 AND consumed_at IS NULL AND expires_at > now()
+             FOR UPDATE"
+        ).bind(tenant).bind(challenge_id).bind(actor).bind(device)
+         .fetch_optional(&mut *tx).await)?
+         .ok_or_else(|| repository_error("invalid_enrollment_challenge", "challenge is missing, expired, consumed or misbound"))?;
+        let nonce: Vec<u8> = database(challenge.try_get("nonce"))?;
+        let signing_bytes = request.signing_bytes(context.tenant_id(), context.actor_id(), &nonce)
+            .map_err(|_| repository_error("invalid_enrollment_proof", "enrollment claims could not be canonicalized"))?;
+        key.verify_strict(&signing_bytes, &signature)
+            .map_err(|_| repository_error("invalid_enrollment_proof", "device proof-of-possession failed"))?;
+
+        database(sqlx::query(
+            "INSERT INTO tenant_devices(tenant_id, device_id, actor_user_id, label, signing_public_key)
+             VALUES ($1,$2,$3,$4,$5)"
+        ).bind(tenant).bind(device).bind(actor).bind(request.label.trim())
+         .bind(&request.signing_public_key).execute(&mut *tx).await)?;
+        database(sqlx::query(
+            "UPDATE device_enrollment_challenges SET consumed_at=now()
+             WHERE tenant_id=$1 AND challenge_id=$2 AND consumed_at IS NULL"
+        ).bind(tenant).bind(challenge_id).execute(&mut *tx).await)?;
+        let enrolled_at: i64 = database(sqlx::query_scalar("SELECT floor(extract(epoch from now()))::bigint")
+            .fetch_one(&mut *tx).await)?;
+        database(tx.commit().await)?;
+        Ok(EnrolledDevice {
+            device_id: device.to_string(),
+            label: request.label.trim().to_owned(),
+            enrolled_at_unix: u64::try_from(enrolled_at)
+                .map_err(|_| repository_error("invalid_device_timestamp", "enrollment timestamp is invalid"))?,
+        })
+    }
+
+    async fn revoke_device(
+        &self,
+        context: &AuthenticatedContext,
+        device_id: &str,
+    ) -> Result<(), RepositoryError> {
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let device = parse_uuid(device_id, "device_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let permitted: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM tenant_memberships m
+                JOIN tenants t ON t.id=m.tenant_id
+                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active'
+                  AND t.status='active' AND rp.permission_key='device.revoke'
+            )"
+        ).bind(tenant).bind(actor).fetch_one(&mut *tx).await)?;
+        if !permitted { return Err(repository_error("forbidden", "device.revoke permission is required")); }
+        let updated = database(sqlx::query(
+            "UPDATE tenant_devices SET revoked_at=now()
+             WHERE tenant_id=$1 AND device_id=$2 AND revoked_at IS NULL"
+        ).bind(tenant).bind(device).execute(&mut *tx).await)?;
+        if updated.rows_affected() != 1 {
+            return Err(repository_error("device_not_found", "active enrolled device was not found"));
+        }
+        database(tx.commit().await)
     }
 }
