@@ -4,6 +4,8 @@ use accounting_application::{
  dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
  ports::{BearerIdentityVerifier, AuthenticationError, TenantIdentityRepository, RepositoryError},
  offline::{DeviceEnrollmentChallenge, DeviceEnrollmentRepository, DeviceEnrollmentRequest, EnrolledDevice, LocalOperationEnvelope, SyncIngressRepository, SyncPullPage, SyncPushResult},
+ offline_authorization::OfflineAuthorizationGrant,
+ offline_grants::{OfflineGrantCommandError, OfflineGrantService},
  queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
  AccountingReadRepository,
 };
@@ -41,6 +43,62 @@ impl SyncApiState {
     ) -> Self {
         Self { authenticator, tenant_identity, sync_repository, device_repository }
     }
+}
+
+pub struct OfflineGrantApiState {
+    authenticator: Arc<dyn BearerIdentityVerifier>,
+    tenant_identity: Arc<dyn TenantIdentityRepository>,
+    grant_service: Arc<dyn OfflineGrantService>,
+}
+
+impl OfflineGrantApiState {
+    pub fn new(
+        authenticator: Arc<dyn BearerIdentityVerifier>,
+        tenant_identity: Arc<dyn TenantIdentityRepository>,
+        grant_service: Arc<dyn OfflineGrantService>,
+    ) -> Self {
+        Self { authenticator, tenant_identity, grant_service }
+    }
+}
+
+/// Issues a short-lived signed capability for one actively enrolled device.
+/// The grant claims are derived from current server-side membership permissions.
+pub fn offline_grant_router(state: Arc<OfflineGrantApiState>) -> Router {
+    Router::new()
+        .route("/v1/tenants/:tenant_id/devices/:device_id/offline-grant", post(issue_offline_grant))
+        .with_state(state)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IssueOfflineGrantRequest {
+    requested_lifetime_seconds: Option<u64>,
+}
+
+async fn issue_offline_grant(
+    State(state): State<Arc<OfflineGrantApiState>>,
+    Path((tenant_id, device_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(request): Json<IssueOfflineGrantRequest>,
+) -> Result<Json<OfflineAuthorizationGrant>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let identity = state.authenticator.authenticate_bearer(token).await.map_err(|error| match error {
+        AuthenticationError::InvalidCredential => ApiError::unauthorized(),
+        AuthenticationError::VerifierUnavailable => ApiError::unavailable(),
+    })?;
+    let context = state.tenant_identity.resolve_active_membership(
+        identity.issuer(), identity.subject(), &tenant_id,
+    ).await.map_err(|_| ApiError::internal())?
+        .ok_or_else(ApiError::forbidden)?;
+    let lifetime = request.requested_lifetime_seconds.unwrap_or(7 * 24 * 60 * 60);
+    let grant = state.grant_service.issue(&context, &device_id, lifetime).await
+        .map_err(|error| match error {
+            OfflineGrantCommandError::Forbidden => ApiError::forbidden(),
+            OfflineGrantCommandError::InvalidRequest => ApiError::bad_request("invalid_offline_grant_request"),
+            OfflineGrantCommandError::Repository(repository_error) => ApiError::from_repository(repository_error),
+            OfflineGrantCommandError::Signing(_) => ApiError::internal(),
+        })?;
+    Ok(Json(grant))
 }
 
 /// Authenticated device synchronization endpoints. Incoming operations remain
