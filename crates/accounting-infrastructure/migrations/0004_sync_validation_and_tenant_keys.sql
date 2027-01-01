@@ -21,7 +21,7 @@ CREATE POLICY tenant_data_keys_isolation ON tenant_data_keys
  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
 
 CREATE FUNCTION reject_tenant_data_key_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$$
+LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
        OR NEW.key_id IS DISTINCT FROM OLD.key_id
@@ -37,7 +37,8 @@ BEGIN
           USING ERRCODE = '55000';
     END IF;
     RETURN NEW;
-END$$$;
+END;
+$$;
 CREATE TRIGGER tenant_data_keys_immutable
 BEFORE UPDATE OR DELETE ON tenant_data_keys
 FOR EACH ROW EXECUTE FUNCTION reject_tenant_data_key_mutation();
