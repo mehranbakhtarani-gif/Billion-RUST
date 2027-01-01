@@ -263,6 +263,8 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
 
     // A dependent operation whose prerequisite is terminally rejected is
     // scheduled so it can receive its own terminal rejection, not left stuck.
+    let ready_with_failed_dependency = scheduler.ready_tenants(10).await.unwrap();
+    assert!(ready_with_failed_dependency.iter().any(|tenant| tenant == TENANT_ID));
     let dependent_repository = PayloadInjectingRepository {
         inner: PgSyncValidationRepository::new(pool.clone()),
         ciphertext: encrypted_journal_snapshot(
