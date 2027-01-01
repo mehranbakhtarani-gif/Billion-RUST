@@ -55,9 +55,11 @@ impl Money {
 }
 impl fmt::Display for Money {
     fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{
-        let factor=10_i128.pow(self.scale as u32);let mag=self.units.saturating_abs();let sign=if self.units<0{"-"}else{""};
-        if self.scale==0{write!(f,"{}{} {}",sign,mag,self.currency.code())}
-        else{write!(f,"{}{}.{:0width$} {}",sign,mag/factor,mag%factor,self.currency.code(),width=self.scale as usize)}
+        let factor=10_u128.pow(self.scale as u32);
+        let magnitude=self.units.unsigned_abs();
+        let sign=if self.units<0{"-"}else{""};
+        if self.scale==0{write!(f,"{}{} {}",sign,magnitude,self.currency.code())}
+        else{write!(f,"{}{}.{:0width$} {}",sign,magnitude/factor,magnitude%factor,self.currency.code(),width=self.scale as usize)}
     }
 }
 #[cfg(test)] mod tests{
@@ -65,4 +67,5 @@ impl fmt::Display for Money {
  #[test]fn exact_decimal(){let m=Money::parse("1234.56",Currency::Usd,2).unwrap();assert_eq!(m.units(),123456);assert_eq!(m.to_string(),"1234.56 USD");}
  #[test]fn rejects_float_and_excess_scale(){assert!(Money::parse("NaN",Currency::Usd,2).is_err());assert!(matches!(Money::parse("1.234",Currency::Usd,2),Err(MoneyError::ExcessPrecision{..})));}
  #[test]fn checked_arithmetic_and_currency(){let a=Money::parse("10.00",Currency::Usd,2).unwrap();let b=Money::parse("2.50",Currency::Usd,2).unwrap();assert_eq!(a.checked_sub(b).unwrap().units(),750);assert_eq!(a.checked_add(Money::zero(Currency::Eur)).unwrap_err(),MoneyError::CurrencyMismatch);}
+ #[test]fn displays_minimum_i128_without_overflow(){let m=Money::new(i128::MIN,Currency::Irr,0).unwrap();assert_eq!(m.to_string(),"-170141183460469231731687303715884105728 IRR");}
 }
