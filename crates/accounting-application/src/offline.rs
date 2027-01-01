@@ -10,6 +10,7 @@ pub enum LocalCommitState {
     Draft,
     CommittedPendingSync,
     SyncInProgress,
+    SubmittedPendingValidation,
     ServerAccepted,
     Conflict,
     Rejected,
@@ -21,6 +22,7 @@ impl LocalCommitState {
             Self::Draft => "local_draft",
             Self::CommittedPendingSync => "locally_committed_pending_sync",
             Self::SyncInProgress => "sync_in_progress",
+            Self::SubmittedPendingValidation => "submitted_pending_validation",
             Self::ServerAccepted => "server_accepted",
             Self::Conflict => "conflict",
             Self::Rejected => "rejected",
@@ -66,6 +68,7 @@ pub enum LocalStoreError {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SyncDisposition {
+    PendingValidation { server_sequence: u64 },
     Accepted { central_id: String, central_version: u64 },
     Conflict { code: String, message: String },
     Rejected { code: String, message: String },
@@ -141,10 +144,29 @@ pub trait CentralSyncTransport: Send + Sync {
 pub struct SyncRunSummary {
     pub pushed: usize,
     pub accepted: usize,
+    pub pending_validation: usize,
     pub conflicts: usize,
     pub rejected: usize,
     pub retryable: usize,
     pub pulled_pages: usize,
+}
+
+#[async_trait]
+pub trait SyncIngressRepository: Send + Sync {
+    /// Stores an authenticated device operation for server-side domain validation.
+    /// This does not mean the accounting operation has been centrally accepted.
+    async fn receive_operation(
+        &self,
+        context: &AuthenticatedContext,
+        operation: &LocalOperationEnvelope,
+    ) -> Result<SyncPushResult, crate::ports::RepositoryError>;
+    /// Returns only centrally accepted records using an accepted-sequence cursor.
+    async fn pull_accepted(
+        &self,
+        context: &AuthenticatedContext,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<SyncPullPage, crate::ports::RepositoryError>;
 }
 
 /// Transport-independent sync coordinator. Every result is durably applied before
@@ -177,7 +199,7 @@ where
             return Err("sync_not_permitted_by_grant".into());
         }
         if batch_size == 0 || batch_size > 500 { return Err("invalid_batch_size".into()); }
-        let mut summary = SyncRunSummary { pushed: 0, accepted: 0, conflicts: 0, rejected: 0, retryable: 0, pulled_pages: 0 };
+        let mut summary = SyncRunSummary { pushed: 0, accepted: 0, pending_validation: 0, conflicts: 0, rejected: 0, retryable: 0, pulled_pages: 0 };
         let pending = self.store.pending_outbox(batch_size).await.map_err(|_| "local_outbox_unavailable".to_owned())?;
         for item in pending {
             if item.envelope.device_signature.len() != 64 { return Err("missing_device_signature".into()); }
@@ -197,6 +219,7 @@ where
                     }
                     match &result.disposition {
                         SyncDisposition::Accepted { .. } => summary.accepted += 1,
+                        SyncDisposition::PendingValidation { .. } => summary.pending_validation += 1,
                         SyncDisposition::Conflict { .. } => summary.conflicts += 1,
                         SyncDisposition::Rejected { .. } => summary.rejected += 1,
                         SyncDisposition::Retryable { .. } => summary.retryable += 1,
