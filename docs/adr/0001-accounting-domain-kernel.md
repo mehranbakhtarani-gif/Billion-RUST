@@ -20,3 +20,23 @@ No database, HTTP, invoice, inventory, payroll, reporting or FX settlement behav
 
 ## Consequences
 Exact arithmetic and explicit validation are deterministic and dependency-free. The crate is pure domain logic with no persistence, API or UI coupling. Production integration is not implied by this ADR.
+
+## ADR-0002: General Ledger Trial Balance
+
+- Status: Implemented in feature branch; CI validation pending
+- Scope: pure general-ledger reporting inside the accounting-domain crate
+
+### Decision
+- Add a pure trial-balance service using the typed chart of accounts and fixed-scale Money.
+- Require an explicit inclusive Jalali date range, currency and scale.
+- Separate opening balances, period turnover and closing balances.
+- Exclude drafts and closing vouchers by default; preview drafts and closing vouchers require explicit query policies.
+- Treat the latest opening voucher on or before the period start as a snapshot superseding earlier ledger history. Reject multiple snapshots on the same date.
+- Validate every included journal line: known active account, non-empty account code, non-negative one-sided non-zero amount, matching currency/scale, and balanced journal totals.
+- Do not infer account groups from account-code prefixes and never substitute a missing account code.
+
+### Consequences and boundaries
+- The caller/application adapter must classify legacy vouchers as Regular, Opening or Closing; the domain service does not infer type from descriptions or document numbers.
+- Reversal vouchers are represented by their actual debit/credit lines and are processed as regular ledger activity.
+- This slice computes a single-currency trial balance; FX translation, persistence, API and UI remain out of scope.
+- Opening snapshot semantics are explicit and deterministic. A migration adapter must map legacy isOpeningEntry/isClosingEntry flags correctly.
