@@ -10,6 +10,7 @@ use std::str::FromStr;
 
 use accounting_application::{
     context::AuthenticatedContext,
+    offline::{LocalOperationEnvelope, PulledRecord, SyncDisposition, SyncIngressRepository, SyncPullPage, SyncPushResult},
     ports::{
         AccountingReadRepository, AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer,
         JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError, IdempotencyClaim, IdempotencyError, TenantIdentityRepository,
@@ -542,5 +543,232 @@ mod numeric_boundary_tests {
     fn rejects_postgres_numeric_values_outside_i128_range() {
         assert!(parse_i128_numeric("170141183460469231731687303715884105728", "amount").is_err());
         assert!(parse_i128_numeric("-170141183460469231731687303715884105729", "amount").is_err());
+    }
+}
+
+#[async_trait]
+impl SyncIngressRepository for PgAccountingStore {
+    async fn receive_operation(
+        &self,
+        context: &AuthenticatedContext,
+        operation: &LocalOperationEnvelope,
+    ) -> Result<SyncPushResult, RepositoryError> {
+        if operation.tenant_id != context.tenant_id()
+            || operation.actor_id != context.actor_id()
+            || operation.operation_id.trim().is_empty()
+            || operation.aggregate_type.trim().is_empty()
+            || operation.aggregate_id.trim().is_empty()
+            || operation.aggregate_type.len() > 80
+            || operation.aggregate_id.len() > 160
+            || operation.schema_version != 1
+            || operation.aggregate_revision == 0
+            || operation.device_sequence == 0
+            || operation.device_sequence > i64::MAX as u64
+            || operation.encrypted_payload.is_empty()
+            || operation.encrypted_payload.len() > 16 * 1024 * 1024
+            || operation.dependencies.len() > 256
+            || operation.device_signature.len() != 64 {
+            return Err(repository_error("invalid_sync_operation", "operation envelope failed structural validation"));
+        }
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let device = parse_uuid(&operation.device_id, "device_id")?;
+        let operation_id = parse_uuid(&operation.operation_id, "operation_id")?;
+
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let permitted: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM tenant_memberships m
+                JOIN tenants t ON t.id=m.tenant_id
+                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active'
+                  AND t.status='active' AND rp.permission_key='sync.push'
+            )"
+        ).bind(tenant).bind(actor).fetch_one(&mut *tx).await)?;
+        if !permitted { return Err(repository_error("forbidden", "sync.push permission is required")); }
+
+        let public_key: Vec<u8> = match database(sqlx::query_scalar(
+            "SELECT signing_public_key FROM tenant_devices
+             WHERE tenant_id=$1 AND device_id=$2 AND actor_user_id=$3 AND revoked_at IS NULL"
+        ).bind(tenant).bind(device).bind(actor).fetch_optional(&mut *tx).await)? {
+            Some(value) => value,
+            None => return Err(repository_error("device_not_enrolled", "active enrolled device is required")),
+        };
+        let public_key: [u8; 32] = public_key.try_into()
+            .map_err(|_| repository_error("invalid_device_key", "registered Ed25519 public key has invalid length"))?;
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&public_key)
+            .map_err(|_| repository_error("invalid_device_key", "registered Ed25519 public key is invalid"))?;
+        let signature = ed25519_dalek::Signature::from_slice(&operation.device_signature)
+            .map_err(|_| repository_error("invalid_device_signature", "device signature is malformed"))?;
+        let signing_bytes = operation.signing_bytes()
+            .map_err(|_| repository_error("invalid_sync_operation", "operation could not be canonicalized"))?;
+        key.verify_strict(&signing_bytes, &signature)
+            .map_err(|_| repository_error("invalid_device_signature", "device signature verification failed"))?;
+
+        if let Some(row) = database(sqlx::query(
+            "SELECT o.payload_hash, o.server_sequence, r.disposition, r.response_body
+             FROM sync_operations o
+             LEFT JOIN sync_operation_results r ON r.tenant_id=o.tenant_id AND r.operation_id=o.operation_id
+             WHERE o.tenant_id=$1 AND o.operation_id=$2"
+        ).bind(tenant).bind(operation_id).fetch_optional(&mut *tx).await)? {
+            let stored_hash: Vec<u8> = database(row.try_get("payload_hash"))?;
+            if stored_hash != operation.payload_hash {
+                database(tx.rollback().await)?;
+                return Ok(SyncPushResult {
+                    operation_id: operation.operation_id.clone(),
+                    payload_hash: operation.payload_hash,
+                    disposition: SyncDisposition::Conflict {
+                        code: "operation_id_payload_mismatch".into(),
+                        message: "operation ID was previously used with a different payload".into(),
+                    },
+                });
+            }
+            let disposition: Option<String> = database(row.try_get("disposition"))?;
+            let body: Option<serde_json::Value> = database(row.try_get("response_body"))?;
+            let result = match disposition.as_deref() {
+                Some("pending_validation") => SyncDisposition::PendingValidation {
+                    server_sequence: u64::try_from(database(row.try_get::<i64, _>("server_sequence"))?)
+                        .map_err(|_| repository_error("invalid_sync_sequence", "server sequence is invalid"))?,
+                },
+                Some("accepted") => {
+                    let value = body.unwrap_or(serde_json::Value::Null);
+                    SyncDisposition::Accepted {
+                        central_id: value.get("central_id").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                        central_version: value.get("central_version").and_then(|v| v.as_u64()).unwrap_or_default(),
+                    }
+                }
+                Some("conflict") | Some("rejected") => {
+                    let value = body.unwrap_or(serde_json::Value::Null);
+                    let code = value.get("code").and_then(|v| v.as_str()).unwrap_or("sync_rejected").to_owned();
+                    let message = value.get("message").and_then(|v| v.as_str()).unwrap_or("operation requires review").to_owned();
+                    if disposition.as_deref() == Some("conflict") {
+                        SyncDisposition::Conflict { code, message }
+                    } else {
+                        SyncDisposition::Rejected { code, message }
+                    }
+                }
+                _ => SyncDisposition::Retryable { code: "sync_result_unavailable".into() },
+            };
+            database(tx.commit().await)?;
+            return Ok(SyncPushResult {
+                operation_id: operation.operation_id.clone(),
+                payload_hash: operation.payload_hash,
+                disposition: result,
+            });
+        }
+
+        let sequence_exists: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sync_operations WHERE tenant_id=$1 AND device_id=$2 AND device_sequence=$3)"
+        ).bind(tenant).bind(device).bind(operation.device_sequence as i64)
+         .fetch_one(&mut *tx).await)?;
+        if sequence_exists {
+            database(tx.rollback().await)?;
+            return Ok(SyncPushResult {
+                operation_id: operation.operation_id.clone(),
+                payload_hash: operation.payload_hash,
+                disposition: SyncDisposition::Conflict {
+                    code: "device_sequence_reused".into(),
+                    message: "device sequence is already assigned to another operation".into(),
+                },
+            });
+        }
+
+        let dependencies = serde_json::to_value(&operation.dependencies)
+            .map_err(|_| repository_error("invalid_dependencies", "dependencies could not be serialized"))?;
+        let sequence: i64 = database(sqlx::query_scalar(
+            "INSERT INTO sync_operations
+             (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
+              aggregate_revision, device_sequence, schema_version, created_at_device,
+              payload_hash, encrypted_payload, dependencies)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10 / 1000.0),$11,$12,$13)
+             RETURNING server_sequence"
+        ).bind(tenant).bind(operation_id).bind(device).bind(actor)
+         .bind(&operation.aggregate_type).bind(&operation.aggregate_id)
+         .bind(operation.aggregate_revision as i64).bind(operation.device_sequence as i64)
+         .bind(operation.schema_version as i32).bind(operation.created_at_unix_ms as f64)
+         .bind(operation.payload_hash.as_slice()).bind(&operation.encrypted_payload).bind(dependencies)
+         .fetch_one(&mut *tx).await)?;
+        database(sqlx::query(
+            "INSERT INTO sync_operation_results
+             (tenant_id, operation_id, disposition, response_code, response_body)
+             VALUES ($1,$2,'pending_validation','awaiting_domain_validation',jsonb_build_object('server_sequence',$3::bigint))"
+        ).bind(tenant).bind(operation_id).bind(sequence).execute(&mut *tx).await)?;
+        database(tx.commit().await)?;
+
+        Ok(SyncPushResult {
+            operation_id: operation.operation_id.clone(),
+            payload_hash: operation.payload_hash,
+            disposition: SyncDisposition::PendingValidation {
+                server_sequence: u64::try_from(sequence)
+                    .map_err(|_| repository_error("invalid_sync_sequence", "server sequence is invalid"))?,
+            },
+        })
+    }
+
+    async fn pull_accepted(
+        &self,
+        context: &AuthenticatedContext,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<SyncPullPage, RepositoryError> {
+        if limit == 0 || limit > 500 {
+            return Err(repository_error("invalid_sync_limit", "sync pull limit must be between 1 and 500"));
+        }
+        let after = match cursor {
+            Some(value) => value.parse::<i64>()
+                .map_err(|_| repository_error("invalid_sync_cursor", "sync cursor must be a non-negative integer"))?,
+            None => 0,
+        };
+        if after < 0 { return Err(repository_error("invalid_sync_cursor", "sync cursor cannot be negative")); }
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let permitted: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM tenant_memberships m
+                JOIN tenants t ON t.id=m.tenant_id
+                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active'
+                  AND t.status='active' AND rp.permission_key='sync.pull'
+            )"
+        ).bind(tenant).bind(actor).fetch_one(&mut *tx).await)?;
+        if !permitted { return Err(repository_error("forbidden", "sync.pull permission is required")); }
+
+        let rows = database(sqlx::query(
+            "SELECT o.aggregate_type, o.aggregate_id, o.aggregate_revision,
+                    o.payload_hash, o.encrypted_payload, o.accepted_sequence
+             FROM sync_operations o
+             JOIN sync_operation_results r ON r.tenant_id=o.tenant_id AND r.operation_id=o.operation_id
+             WHERE o.tenant_id=$1 AND o.accepted_sequence>$2 AND r.disposition='accepted'
+             ORDER BY o.accepted_sequence
+             LIMIT $3"
+        ).bind(tenant).bind(after).bind((limit + 1) as i64)
+         .fetch_all(&mut *tx).await)?;
+        let has_more = rows.len() > limit;
+        let selected = rows.into_iter().take(limit).collect::<Vec<_>>();
+        let mut records = Vec::with_capacity(selected.len());
+        let mut next_cursor = after;
+        for row in selected {
+            let hash: Vec<u8> = database(row.try_get("payload_hash"))?;
+            let payload_hash: [u8; 32] = hash.try_into()
+                .map_err(|_| repository_error("invalid_sync_payload", "payload hash must contain 32 bytes"))?;
+            let accepted_sequence: i64 = database(row.try_get("accepted_sequence"))?;
+            next_cursor = accepted_sequence;
+            records.push(PulledRecord {
+                aggregate_type: database(row.try_get("aggregate_type"))?,
+                aggregate_id: database(row.try_get("aggregate_id"))?,
+                revision: u64::try_from(database(row.try_get::<i64, _>("aggregate_revision"))?)
+                    .map_err(|_| repository_error("invalid_sync_revision", "aggregate revision is invalid"))?,
+                payload_hash,
+                encrypted_payload: database(row.try_get("encrypted_payload"))?,
+                state: accounting_application::offline::LocalCommitState::ServerAccepted,
+            });
+        }
+        database(tx.commit().await)?;
+        Ok(SyncPullPage {
+            records,
+            next_cursor: Some(next_cursor.to_string()),
+            has_more,
+        })
     }
 }
