@@ -522,8 +522,9 @@
 - [x] افزودن facade برای enrollment، unlock، lock و dispose؛ dispose نشست را قفل، پیام قفل را منتشر، Worker را terminate و IndexedDB را می‌بندد.
 - [x] پاک‌سازی منابع ساخته‌شده در صورت شکست ایجاد Worker یا کانال.
 - [x] افزودن تست ترکیبی برای ساخت runtime، persist/unlock، قفل، dispose و مسیر شکست initialization.
+- [x] اتصال پیام lock دریافتی از تب دیگر به generation مربوط به lifecycle؛ enrollment در حال persistence نیز با lock بین‌تب supersede و envelope تازه‌اش cleanup می‌شود.
 - [x] مستندسازی قرارداد scope opaque مشترک بین تب‌های یک workspace؛ شناسه tenant/user یا داده محرمانه نباید در نام کانال قرار گیرد.
-- [ ] اجرای PWA CI روی commit این مرحله و بررسی check، unit tests، Playwright و build.
+- [ ] اجرای PWA CI روی commit این مرحله و بررسی check، unit tests، Playwright و build؛ اجرای CI فعلی پس از این اصلاح در انتظار نتیجه است.
 - [ ] اتصال runtime به اپلیکیشن میزبان واقعی: احراز هویت، logout، تغییر tenant/workspace، navigation و Service Worker هنوز در PWA وجود ندارند.
 - [ ] افزودن تست مرورگر واقعی برای دو تب مجزا و قفل workspace در تب دیگر؛ تست فعلی composition از کانال fake استفاده می‌کند.
 - [ ] تکمیل passphrase policy، recovery، rotation، nonce lifecycle، backup/restore، metadata/index encryption و بررسی امنیتی مستقل.
