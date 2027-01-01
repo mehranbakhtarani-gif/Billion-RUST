@@ -82,7 +82,7 @@ export class IndexedDbLocalStore {
     return new IndexedDbLocalStore(database, cryptoProvider);
   }
 
-  async commitRevisionAndOutbox(
+  private async commitRevisionAndOutbox(
     key: CryptoKey,
     context: CommitContext,
     revisionBytes: Uint8Array,
