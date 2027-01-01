@@ -7,7 +7,7 @@ use std::str::FromStr;
 use accounting_application::{
     offline::{
         LocalAccountingStore, LocalCommitState, LocalOperationEnvelope, LocalOutboxItem,
-        LocalStoreError, SyncDisposition, SyncPullPage, SyncPushResult,
+        LocalStoreError, PulledRecord, SyncDisposition, SyncPullPage, SyncPushResult,
     },
 };
 use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, Row, SqlitePool};
@@ -42,6 +42,7 @@ impl SqliteLocalStore {
                 payload_hash BLOB NOT NULL CHECK (length(payload_hash) = 32),
                 encrypted_payload BLOB NOT NULL,
                 source_operation_id TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('local_draft','locally_committed_pending_sync','server_accepted')),
                 PRIMARY KEY (tenant_id, aggregate_type, aggregate_id, revision),
                 UNIQUE (tenant_id, source_operation_id)
              )"
@@ -71,6 +72,14 @@ impl SqliteLocalStore {
                 cursor TEXT NOT NULL
              )"
         ).execute(&self.pool).await.map_err(db)?;
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS local_device_sequences (
+                tenant_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                next_sequence INTEGER NOT NULL CHECK (next_sequence > 0),
+                PRIMARY KEY (tenant_id, device_id)
+             )"
+        ).execute(&self.pool).await.map_err(db)?;
         Ok(())
     }
 
@@ -94,6 +103,60 @@ fn valid_envelope(e: &LocalOperationEnvelope) -> bool {
 
 #[async_trait::async_trait]
 impl LocalAccountingStore for SqliteLocalStore {
+    async fn allocate_device_sequence(&self, tenant_id: &str, device_id: &str) -> Result<u64, LocalStoreError> {
+        if tenant_id.trim().is_empty() || device_id.trim().is_empty() { return Err(LocalStoreError::InvalidEnvelope); }
+        let value: i64 = sqlx::query_scalar(
+            "INSERT INTO local_device_sequences(tenant_id, device_id, next_sequence)
+             VALUES(?, ?, 1)
+             ON CONFLICT(tenant_id, device_id)
+             DO UPDATE SET next_sequence = next_sequence + 1
+             RETURNING next_sequence"
+        ).bind(tenant_id).bind(device_id).fetch_one(&self.pool).await.map_err(db)?;
+        u64::try_from(value).map_err(|_| LocalStoreError::CorruptData)
+    }
+
+    async fn load_latest_aggregate(
+        &self, tenant_id: &str, aggregate_type: &str, aggregate_id: &str,
+    ) -> Result<Option<PulledRecord>, LocalStoreError> {
+        let row = sqlx::query(
+            "SELECT revision, payload_hash, encrypted_payload FROM local_aggregates
+             WHERE tenant_id=? AND aggregate_type=? AND aggregate_id=?
+             ORDER BY revision DESC LIMIT 1"
+        ).bind(tenant_id).bind(aggregate_type).bind(aggregate_id)
+         .fetch_optional(&self.pool).await.map_err(db)?;
+        row.map(|r| {
+            let revision: i64 = r.try_get("revision").map_err(db)?;
+            let hash: Vec<u8> = r.try_get("payload_hash").map_err(db)?;
+            let payload_hash: [u8; 32] = hash.try_into().map_err(|_| LocalStoreError::CorruptData)?;
+            Ok(PulledRecord {
+                aggregate_type: aggregate_type.to_owned(),
+                aggregate_id: aggregate_id.to_owned(),
+                revision: u64::try_from(revision).map_err(|_| LocalStoreError::CorruptData)?,
+                payload_hash,
+                encrypted_payload: r.try_get("encrypted_payload").map_err(db)?,
+            })
+        }).transpose()
+    }
+
+    async fn save_local_draft(&self, envelope: &LocalOperationEnvelope) -> Result<(), LocalStoreError> {
+        if !valid_envelope(envelope) { return Err(LocalStoreError::InvalidEnvelope); }
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let latest: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(revision) FROM local_aggregates WHERE tenant_id=? AND aggregate_type=? AND aggregate_id=?"
+        ).bind(&envelope.tenant_id).bind(&envelope.aggregate_type).bind(&envelope.aggregate_id)
+         .fetch_one(&mut *tx).await.map_err(db)?;
+        if latest.unwrap_or(0) as u64 >= envelope.aggregate_revision { return Err(LocalStoreError::RevisionConflict); }
+        sqlx::query(
+            "INSERT INTO local_aggregates
+             (tenant_id, aggregate_type, aggregate_id, revision, payload_hash, encrypted_payload, source_operation_id, state)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'local_draft')"
+        ).bind(&envelope.tenant_id).bind(&envelope.aggregate_type).bind(&envelope.aggregate_id)
+         .bind(envelope.aggregate_revision as i64).bind(envelope.payload_hash.to_vec())
+         .bind(&envelope.encrypted_payload).bind(&envelope.operation_id)
+         .execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
     async fn commit_local_operation(&self, item: &LocalOutboxItem) -> Result<(), LocalStoreError> {
         let e = &item.envelope;
         if !valid_envelope(e) || item.state != LocalCommitState::CommittedPendingSync {
@@ -119,8 +182,8 @@ impl LocalAccountingStore for SqliteLocalStore {
 
         sqlx::query(
             "INSERT INTO local_aggregates
-             (tenant_id, aggregate_type, aggregate_id, revision, payload_hash, encrypted_payload, source_operation_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?)"
+             (tenant_id, aggregate_type, aggregate_id, revision, payload_hash, encrypted_payload, source_operation_id, state)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'locally_committed_pending_sync')"
         ).bind(&e.tenant_id).bind(&e.aggregate_type).bind(&e.aggregate_id)
          .bind(e.aggregate_revision as i64).bind(e.payload_hash.to_vec())
          .bind(&e.encrypted_payload).bind(&e.operation_id)
@@ -214,8 +277,8 @@ impl LocalAccountingStore for SqliteLocalStore {
             }
             sqlx::query(
                 "INSERT INTO local_aggregates
-                 (tenant_id, aggregate_type, aggregate_id, revision, payload_hash, encrypted_payload, source_operation_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)"
+                 (tenant_id, aggregate_type, aggregate_id, revision, payload_hash, encrypted_payload, source_operation_id, state)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'server_accepted')"
             ).bind(tenant_id).bind(&record.aggregate_type).bind(&record.aggregate_id)
              .bind(record.revision as i64).bind(record.payload_hash.to_vec())
              .bind(&record.encrypted_payload).bind(format!("remote:{}:{}:{}", record.aggregate_type, record.aggregate_id, record.revision))
