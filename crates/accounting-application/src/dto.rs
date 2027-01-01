@@ -144,7 +144,7 @@ pub struct PartyAttributionReportDto {
     pub unknown_party_receivables: MoneyDto, pub unknown_party_payables: MoneyDto,
     pub unknown_parties: Vec<PartyBalanceDto>, pub source_lines: Vec<ReconciliationSourceLineDto>,
     pub expected_net_debit: MoneyDto, pub attributed_net_debit: MoneyDto,
-    pub difference: MoneyDto, pub is_reconciled: bool,
+    pub difference: MoneyDto, pub gl_attribution_matches_control_balance: bool,
 }
 impl From<SubsidiaryReconciliationReport> for PartyAttributionReportDto {
     fn from(v: SubsidiaryReconciliationReport) -> Self {
@@ -157,7 +157,7 @@ impl From<SubsidiaryReconciliationReport> for PartyAttributionReportDto {
             unknown_parties:v.unknown_parties.into_iter().map(Into::into).collect(),
             source_lines:v.source_lines.into_iter().map(Into::into).collect(),
             expected_net_debit:v.expected_net_debit.into(), attributed_net_debit:v.subsidiary_net_debit.into(),
-            difference:v.difference.into(), is_reconciled:v.is_reconciled,
+            difference:v.difference.into(), gl_attribution_matches_control_balance:v.is_reconciled,
         }
     }
 }
