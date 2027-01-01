@@ -17,6 +17,7 @@ const DISCOVERY_MAX_BYTES: usize = 256 * 1024;
 const JWKS_MAX_BYTES: usize = 1024 * 1024;
 const TOKEN_MAX_BYTES: usize = 16 * 1024;
 const JWKS_TTL: Duration = Duration::from_secs(300);
+const UNKNOWN_KID_REFRESH_COOLDOWN: Duration = Duration::from_secs(60);
 const CLOCK_LEEWAY_SECONDS: u64 = 30;
 
 /// Trusted OIDC configuration supplied by deployment configuration, never by a request.
@@ -91,11 +92,8 @@ impl OidcBearerVerifier {
         if !response.status().is_success() || response.url().scheme() != "https" {
             return Err(OidcVerifierBuildError::DiscoveryUnavailable);
         }
-        let bytes = response.bytes().await
+        let bytes = read_bounded_body(response, DISCOVERY_MAX_BYTES).await
             .map_err(|_| OidcVerifierBuildError::DiscoveryUnavailable)?;
-        if bytes.len() > DISCOVERY_MAX_BYTES {
-            return Err(OidcVerifierBuildError::DiscoveryUnavailable);
-        }
         let metadata: DiscoveryDocument = serde_json::from_slice(&bytes)
             .map_err(|_| OidcVerifierBuildError::DiscoveryUnavailable)?;
         if metadata.issuer != issuer {
@@ -124,11 +122,10 @@ impl OidcBearerVerifier {
             }
         }
         let _guard = self.inner.refresh_lock.lock().await;
-        if !force_refresh {
-            if let Some(cached) = self.inner.jwks.read().await.as_ref() {
-                if cached.fetched_at.elapsed() < JWKS_TTL {
-                    return Ok(cached.value.clone());
-                }
+        let cache_max_age = if force_refresh { UNKNOWN_KID_REFRESH_COOLDOWN } else { JWKS_TTL };
+        if let Some(cached) = self.inner.jwks.read().await.as_ref() {
+            if cached.fetched_at.elapsed() < cache_max_age {
+                return Ok(cached.value.clone());
             }
         }
         let response = self.inner.client.get(self.inner.jwks_url.clone()).send().await
@@ -136,15 +133,14 @@ impl OidcBearerVerifier {
         if !response.status().is_success() || response.url().scheme() != "https" {
             return Err(AuthenticationError::VerifierUnavailable);
         }
-        let bytes = response.bytes().await.map_err(|_| AuthenticationError::VerifierUnavailable)?;
-        if bytes.len() > JWKS_MAX_BYTES {
-            return Err(AuthenticationError::VerifierUnavailable);
-        }
+        let bytes = read_bounded_body(response, JWKS_MAX_BYTES).await
+            .map_err(|_| AuthenticationError::VerifierUnavailable)?;
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|_| AuthenticationError::VerifierUnavailable)?;
-        if value.get("keys").and_then(Value::as_array).is_none() {
-            return Err(AuthenticationError::VerifierUnavailable);
-        }
+        let keys = value.get("keys").and_then(Value::as_array)
+            .filter(|keys| !keys.is_empty() && keys.len() <= 100)
+            .ok_or(AuthenticationError::VerifierUnavailable)?;
+        let _ = keys;
         *self.inner.jwks.write().await = Some(CachedJwks { value: value.clone(), fetched_at: Instant::now() });
         Ok(value)
     }
@@ -176,6 +172,20 @@ impl BearerIdentityVerifier for OidcBearerVerifier {
             Err(TokenValidationError::Invalid) => Err(AuthenticationError::InvalidCredential),
         }
     }
+}
+
+async fn read_bounded_body(mut response: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, ()> {
+    if response.content_length().is_some_and(|length| length > max_bytes as u64) {
+        return Err(());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+        if body.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 fn validate_https_url(value: &str) -> Option<Url> {
