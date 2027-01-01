@@ -14,7 +14,7 @@ use accounting_application::{
         LocalStoreError, PulledRecord, SyncDisposition, SyncPullPage, SyncPushResult,
     },
 };
-use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, Row, SqlitePool};
+use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous}, Row, SqlitePool};
 
 
 impl LocalPayloadProtector for crate::cipher::LocalPayloadCipher {
@@ -42,11 +42,14 @@ impl SqliteLocalStore {
             .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full)
+            .pragma("secure_delete", "ON")
             .busy_timeout(std::time::Duration::from_secs(5));
         let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await
             .map_err(|_| LocalStoreError::StorageUnavailable)?;
         let store = Self { pool };
         store.initialize().await?;
+        store.verify_integrity().await?;
         Ok(store)
     }
 
@@ -104,6 +107,27 @@ impl SqliteLocalStore {
     }
 
     pub fn pool(&self) -> &SqlitePool { &self.pool }
+
+    /// Runs SQLite's full structural check before the store is exposed to callers.
+    /// A damaged database is rejected; this method never attempts destructive repair.
+    pub async fn verify_integrity(&self) -> Result<(), LocalStoreError> {
+        let result: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db)?;
+        if result == "ok" { Ok(()) } else { Err(LocalStoreError::CorruptData) }
+    }
+
+    /// Flushes the WAL into the main database before a future consistent backup.
+    /// A busy checkpoint is reported rather than silently producing an incomplete copy.
+    pub async fn checkpoint_for_backup(&self) -> Result<(), LocalStoreError> {
+        let row = sqlx::query("PRAGMA wal_checkpoint(FULL)")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db)?;
+        let busy: i64 = row.try_get(0).map_err(db)?;
+        if busy == 0 { Ok(()) } else { Err(LocalStoreError::StorageUnavailable) }
+    }
 }
 
 fn db(_: sqlx::Error) -> LocalStoreError { LocalStoreError::StorageUnavailable }
@@ -392,6 +416,37 @@ mod tests {
             },
             state: LocalCommitState::CommittedPendingSync, attempts: 0, last_error_code: None,
         }
+    }
+
+    #[tokio::test]
+    async fn file_backed_store_survives_reopen_and_passes_integrity_check() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("billion-local-store-{}-{nonce}.sqlite", std::process::id()));
+        let url = format!("sqlite://{}", path.to_string_lossy());
+
+        {
+            let store = SqliteLocalStore::connect(&url).await.unwrap();
+            store.commit_local_operation(&item("durable-op", 1, 1)).await.unwrap();
+            store.checkpoint_for_backup().await.unwrap();
+            store.verify_integrity().await.unwrap();
+        }
+
+        {
+            let store = SqliteLocalStore::connect(&url).await.unwrap();
+            let pending = store.pending_outbox(10).await.unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].envelope.operation_id, "durable-op");
+            let aggregate = store.load_latest_aggregate("tenant", "journal", "j-1").await.unwrap().unwrap();
+            assert_eq!(aggregate.revision, 1);
+            assert_eq!(aggregate.state, LocalCommitState::CommittedPendingSync);
+            store.verify_integrity().await.unwrap();
+        }
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
     }
 
     #[tokio::test]
