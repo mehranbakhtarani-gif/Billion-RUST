@@ -88,12 +88,12 @@ async fn begin_tenant_transaction(pool: &PgPool, tenant_id: &str) -> Result<Tran
 
 async fn load_chart(tx: &mut Transaction<'static, Postgres>, tenant: Uuid, lock_rows: bool) -> Result<ChartOfAccounts, RepositoryError> {
     let statement = if lock_rows {
-        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \\
-         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \\
+        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
+         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \
          WHERE a.tenant_id = $1 ORDER BY a.code FOR SHARE OF a"
     } else {
-        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \\
-         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \\
+        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
+         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \
          WHERE a.tenant_id = $1 ORDER BY a.code"
     };
     let rows = database(sqlx::query(statement).bind(tenant).fetch_all(&mut **tx).await)?;
