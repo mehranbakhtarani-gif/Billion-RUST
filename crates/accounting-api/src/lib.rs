@@ -2,13 +2,14 @@
 use std::sync::Arc;
 use accounting_application::{
  dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
- ports::{BearerIdentityVerifier, AuthenticationError, TenantIdentityRepository},
+ ports::{BearerIdentityVerifier, AuthenticationError, TenantIdentityRepository, RepositoryError},
+ offline::{DeviceEnrollmentChallenge, DeviceEnrollmentRepository, DeviceEnrollmentRequest, EnrolledDevice, LocalOperationEnvelope, SyncIngressRepository, SyncPullPage, SyncPushResult},
  queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
  AccountingReadRepository,
 };
 use axum::{
  extract::{Path, Query, State}, http::{header, HeaderMap, StatusCode},
- response::{IntoResponse, Response}, routing::get, Json, Router,
+ response::{IntoResponse, Response}, routing::{delete, get, post}, Json, Router,
 };
 use serde::{Deserialize, Serialize};
 
