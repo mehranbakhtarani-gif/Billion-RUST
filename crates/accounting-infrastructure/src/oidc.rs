@@ -361,7 +361,8 @@ IAjtN0AWsePJwGo26X+H/CvJJW+5KKm/JG0v3PYZXW/9VO69hF9zOCrP6WrP8hfQ
         missing["keys"][0]["kid"] = Value::String("rotated-key".into());
         assert_eq!(verify_with_jwks(&valid, &missing, "https://issuer.example", "billion-api"), Err(TokenValidationError::UnknownKey));
         let mut duplicate = jwks();
-        duplicate["keys"].as_array_mut().unwrap().push(duplicate["keys"][0].clone());
+        let duplicate_key = duplicate["keys"][0].clone();
+        duplicate["keys"].as_array_mut().unwrap().push(duplicate_key);
         assert_eq!(verify_with_jwks(&valid, &duplicate, "https://issuer.example", "billion-api"), Err(TokenValidationError::Invalid));
         let mut wrong_use = jwks();
         wrong_use["keys"][0]["use"] = Value::String("enc".into());
