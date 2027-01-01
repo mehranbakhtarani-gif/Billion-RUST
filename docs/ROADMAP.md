@@ -300,3 +300,20 @@
 | 2027-01-01 | ایجاد پایه اولیه PWA browser persistence در `apps/pwa`: AES-GCM envelope، AAD وابسته به tenant/device/record/schema/purpose، IndexedDB و commit اتمیک revision + outbox، تست‌های اولیه و workflow مستقل PWA. UI spec بدون تغییر ماند چون قرارداد صفحه/گردش‌کار تغییر نکرد. |
 
 | 2027-01-01 | اصلاح تست‌های PWA برای استفاده از نوع استاندارد Browser Crypto؛ خطای type-check اولیه رفع شد و workflow اختصاصی PWA در push و PR با نتیجه success کامل شد. Rust checks همان HEAD هنگام ثبت این به‌روزرسانی جداگانه در حال اجرا بود. |
+
+## 15. چرخه عمر کلید PWA — طراحی پیشنهادی
+
+- [x] بررسی پیاده‌سازی فعلی AES-GCM و envelope بومی Argon2id؛ مشخص شد helper فعلی PWA فقط کلید non-extractable تولید می‌کند و key vault یا unlock نیست.
+- [x] ثبت ADR پیشنهادی `docs/architecture/adr-pwa-key-lifecycle.md` شامل سلسله‌مراتب DEK/KEK، AAD، passphrase policy، lock/unlock، recovery، rotation، nonce lifecycle و threat model مربوط به XSS و same-origin.
+- [x] بررسی مرز Rust/WASM: Argon2id یک use case محدود و واقعی برای prototype احتمالی WASM است؛ AES-GCM و مدیریت CryptoKey باید در WebCrypto باقی بمانند.
+- [ ] انتخاب و بازبینی امنیتی KDF مرورگر؛ گزینهٔ reuse Argon2id موجود از طریق crate خالص Rust و WASM محدود باید با یک پیاده‌سازی مرورگری audit‌شده مقایسه شود.
+- [ ] تعیین سیاست passphrase و نسخه‌بندی envelope؛ حداقل چهار کاراکتر در native v1 نباید به‌عنوان سیاست جدید PWA کپی شود.
+- [ ] تعیین recovery و device replacement بدون master key پنهان یا نگهداری plaintext key روی سرور.
+- [ ] پیاده‌سازی و آزمون lock/unlock، key rotation، tenant switching، logout و multi-tab.
+- [ ] طراحی و اثبات nonce uniqueness در multi-tab، crash، restore و backup؛ nonce تصادفی فعلی به‌تنهایی production-ready محسوب نمی‌شود.
+
+این ADR در وضعیت Proposed است؛ در این مرحله هیچ key vault، passphrase wrapping یا recovery پیاده‌سازی نشده است. وضعیت UI تغییر نکرده و `ui-spec/PRESENTATION.md` عمداً دست‌نخورده باقی مانده است.
+
+| تاریخ | تغییر |
+|---|---|
+| 2027-01-01 | ثبت طرح پیشنهادی چرخه عمر کلید PWA و threat model؛ تصمیم KDF، recovery و پیاده‌سازی تا تکمیل prototype و بازبینی امنیتی باز مانده است. |

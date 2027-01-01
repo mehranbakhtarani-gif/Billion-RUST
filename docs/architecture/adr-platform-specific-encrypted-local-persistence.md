@@ -1,6 +1,6 @@
 # ADR: PWA encrypted local persistence
 
-- Status: Accepted for the PWA client architecture; implementation and security validation remain pending.
+- Status: Accepted for the PWA client architecture; initial record-encryption and IndexedDB transaction foundation implemented; key lifecycle and production security validation remain pending.
 - Date: 2027-01-01
 - Scope: Billion-RUST installable Progressive Web App (PWA), browser storage, offline runtime and local data protection.
 
@@ -25,7 +25,7 @@ The current Rust workspace contains a SQLx/SQLite local-store adapter. That adap
 
 ## Consequences
 
-- IndexedDB + WebCrypto is the PWA persistence direction; it is an architectural decision, not an implemented feature.
+- IndexedDB + WebCrypto is the PWA persistence direction. An initial TypeScript AES-GCM record-envelope and atomic revision/outbox write foundation exists under `apps/pwa`; this does not implement full metadata/index encryption, key lifecycle, recovery, backup/restore or production offline readiness.
 - The existing SQLite local-store crate remains a reference/possible future adapter and must not be wired directly into browser runtime.
 - Application and Domain remain free of browser APIs; browser-specific code belongs behind Infrastructure/platform ports.
 - The frontend must bundle all critical runtime assets locally; CDN-only fonts, scripts or icons would break reliable offline launch.
@@ -44,7 +44,7 @@ The current Rust workspace contains a SQLx/SQLite local-store adapter. That adap
 ## Required validation before production readiness
 
 - Define the supported browser/version matrix and PWA installation/offline behavior.
-- Specify and review key lifecycle, recovery, device replacement and same-origin compromise threat model.
+- Specify and review key lifecycle, recovery, device replacement and same-origin compromise threat model; proposed design is recorded in `adr-pwa-key-lifecycle.md` and is not yet accepted.
 - Implement encrypted IndexedDB records, metadata and leakage-reviewed indexes.
 - Test nonce uniqueness, wrong-key, tampering, interrupted transactions, quota exhaustion, eviction and multi-tab concurrency.
 - Test service-worker cold start and offline launch after installation, safe application updates and pending-outbox compatibility.

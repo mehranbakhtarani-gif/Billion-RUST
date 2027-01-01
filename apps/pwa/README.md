@@ -10,6 +10,10 @@ This package is the browser-specific persistence boundary for the installable PW
 - Revision and sync-outbox envelopes are encrypted before a single IndexedDB read-write transaction and then written together atomically.
 - Tampering and authenticated-context mismatch fail closed.
 
+## Key lifecycle design
+
+The proposed key lifecycle and threat model are documented in [`adr-pwa-key-lifecycle.md`](../../docs/architecture/adr-pwa-key-lifecycle.md). That ADR is Proposed, not accepted. The current key generation helper is not a key vault and must not be used as evidence that unlock, recovery, rotation or device replacement are implemented.
+
 ## Explicit limitations
 
 This is a foundation, not production-ready offline storage. Key persistence, wrapping, unlock/recovery/rotation, nonce lifecycle across key restore, keyed indexes, multi-tab coordination, quota/eviction recovery, migrations, backup/restore, service worker, offline UI and sync integration are not implemented. Random 96-bit GCM nonces are generated with WebCrypto; production key lifecycle and nonce-use limits require a separate reviewed design before high-volume use. No plaintext fallback is provided.
