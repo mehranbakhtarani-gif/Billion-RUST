@@ -381,9 +381,14 @@ mod tests {
         let mut draft = item("draft-op", 1, 3).envelope;
         draft.device_sequence = 0;
         store.save_local_draft(&draft).await.unwrap();
+        let mut revised = item("draft-op-rev2", 2, 0).envelope;
+        revised.device_sequence = 0;
+        store.save_local_draft(&revised).await.unwrap();
         let latest = store.load_latest_aggregate("tenant", "journal", "j-1").await.unwrap().unwrap();
-        assert_eq!(latest.revision, 1);
+        assert_eq!(latest.revision, 2);
+        assert_eq!(latest.state, LocalCommitState::Draft);
         assert_eq!(latest.encrypted_payload, vec![9, 8, 7]);
+        assert_eq!(store.list_latest_aggregates("tenant", "journal", 10).await.unwrap().len(), 1);
         assert_eq!(store.pending_outbox(10).await.unwrap().len(), 0);
     }
 
