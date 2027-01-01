@@ -31,8 +31,10 @@ export function isKdfDeriveRequest(value: unknown): value is KdfDeriveRequest {
 function isNonExtractableAesGcmKey(value: unknown): value is CryptoKey {
   if (typeof value !== "object" || value === null) return false;
   const key = value as CryptoKey;
+  const usages: unknown = key.usages;
   return key.type === "secret" && key.algorithm?.name === "AES-GCM" &&
-    key.extractable === false && key.usages.includes("encrypt") && key.usages.includes("decrypt");
+    key.extractable === false && Array.isArray(usages) &&
+    usages.includes("encrypt") && usages.includes("decrypt");
 }
 
 export function isKdfWorkerResponse(value: unknown): value is KdfWorkerResponse {
