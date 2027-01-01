@@ -41,7 +41,14 @@ jobs:
             --set=ON_ERROR_STOP=1 \
             --file=crates/accounting-infrastructure/tests/tenant_rls.sql
 
-      - name: Test SQLx PostgreSQL adapter
+      - name: Verify restricted runtime role
+        run: |
+          PGPASSWORD=ci_only_password psql \
+            --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
+            --set=ON_ERROR_STOP=1 \
+            --command="SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = 'billion_runtime_test'"
+
+      - name: Test SQLx PostgreSQL adapter as restricted runtime role
         env:
-          DATABASE_URL: postgres://billion_rust:ci_only_password@127.0.0.1:5432/billion_rust_test
+          DATABASE_URL: postgres://billion_runtime_test:ci_runtime_only@127.0.0.1:5432/billion_rust_test
         run: cargo test -p accounting-infrastructure --test postgres_adapter -- --ignored
