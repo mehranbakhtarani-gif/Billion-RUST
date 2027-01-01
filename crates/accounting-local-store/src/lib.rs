@@ -1,3 +1,4 @@
+#[rustfmt::skip]
 pub mod cipher;
 #[rustfmt::skip]
 mod store_impl {
