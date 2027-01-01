@@ -55,6 +55,10 @@ impl VerifiedOfflineAuthorization {
     pub fn permits(&self, permission: &str, command: &str) -> bool {
         self.permissions.contains(permission) && self.allowed_commands.contains(command)
     }
+
+    pub fn permits_data_scope(&self, scope: &str) -> bool {
+        self.data_scope.contains(scope) || self.data_scope.contains("*")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
