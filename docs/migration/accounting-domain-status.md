@@ -15,8 +15,8 @@ Last updated: 2027-01-01
 | Control-account party attribution report | Implemented; CI passed | AR/AP journal-line attribution by party ID; not an independent invoice/payment subledger |
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
-| Application layer / use cases | Async contracts implemented; CI validation pending | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
-| Infrastructure / persistence / API | Not started | Selected direction: PostgreSQL + SQLx, Axum + Tokio; adapters and migrations remain |
+| Application layer / use cases | Implemented; CI passed | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
+| Infrastructure / PostgreSQL adapter | Initial adapter implemented; CI validation pending | SQLx tenant-scoped reads, party directory, permission checks and atomic journal posting; API/Axum and adapter integration tests remain |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
 
@@ -40,10 +40,18 @@ Last updated: 2027-01-01
 - The Infrastructure adapter must implement rollback-on-drop as a final safety net, plus explicit commit/rollback, row locking and authoritative reads inside the transaction.
 - Application test fixtures remain isolated in `#[cfg(test)]`; no runtime or seed business records were added.
 
+## PostgreSQL adapter slice
+
+- Added `accounting-infrastructure` with SQLx/PostgreSQL and a `PgAccountingStore` implementing the Application read, party-directory, authorizer and unit-of-work ports.
+- Every adapter transaction sets transaction-local `app.tenant_id`; IDs are validated as UUIDs and numeric amounts are decoded from text into exact `i128` values.
+- Posting re-checks `journal.post` inside the transaction, locks the journal and its lines, locks chart accounts and fiscal period, then writes posted state and an append-only audit event in the same transaction.
+- Schema now explicitly stores `entry_kind`, accepts all Domain currency codes including `USDT`, limits scale to 0–9, and checks fiscal year against Jalali date.
+- Remaining before production: idempotency-key contract/persistence, comprehensive SQLx integration tests, migration versioning and restricted runtime-role grants. No production seed data was added.
+
 ## Journal posting command boundary
 
 - `JournalCommands::post_draft` accepts actor ID and journal ID; it does not accept UI-supplied permissions or account/fiscal-period snapshots.
 - A required `JournalPostingAuthorizer` port checks the actor's posting permission.
 - The transaction must lock/re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
 - Duplicate posting is rejected. Invalid journals, authorization failures and persistence errors must not commit partial changes.
-- Actor/timestamp audit persistence, idempotency storage, approval workflow, draft creation/editing, reversal and period-close commands remain open work.
+- Actor/timestamp audit is now written by the PostgreSQL adapter in the posting transaction. Idempotency storage, approval workflow, draft creation/editing, reversal and period-close commands remain open work.
