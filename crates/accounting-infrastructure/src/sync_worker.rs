@@ -74,7 +74,7 @@ where
         if worker_id.trim().is_empty()
             || tenant_limit == 0 || tenant_limit > 100
             || batch_limit == 0 || batch_limit > 500
-            || lease_seconds < 30 || lease_seconds > 900 {
+            || !(30..=900).contains(&lease_seconds) {
             return Err(RepositoryError::new("invalid_worker_configuration", "validation worker limits are invalid"));
         }
         let scheduler = PgSyncValidationTenantScheduler::new(pool.clone());
