@@ -25,7 +25,6 @@ AS $$
              AND outcome.operation_id=prerequisite.operation_id
             WHERE prerequisite.tenant_id=o.tenant_id
               AND prerequisite.operation_id=dependency.operation_id::uuid
-              AND outcome.disposition='accepted'
         )
     )
     GROUP BY j.tenant_id
