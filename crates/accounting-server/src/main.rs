@@ -17,6 +17,7 @@ use axum::{
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ServerError {
@@ -37,7 +38,7 @@ struct ServerConfig {
 
 struct OfflineGrantConfig {
     key_id: String,
-    signing_key: [u8; 32],
+    signing_key: Zeroizing<[u8; 32]>,
     max_lifetime_seconds: u64,
 }
 
@@ -64,7 +65,7 @@ impl OfflineGrantConfig {
     }
 }
 
-fn parse_hex_key(value: &str) -> Result<[u8; 32], ServerError> {
+fn parse_hex_key(value: &str) -> Result<Zeroizing<[u8; 32]>, ServerError> {
     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(ServerError::Configuration);
     }
@@ -74,7 +75,7 @@ fn parse_hex_key(value: &str) -> Result<[u8; 32], ServerError> {
         let low = (pair[1] as char).to_digit(16).ok_or(ServerError::Configuration)?;
         key[index] = ((high << 4) | low) as u8;
     }
-    Ok(key)
+    Ok(Zeroizing::new(key))
 }
 
 impl ServerConfig {
