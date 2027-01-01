@@ -4,13 +4,15 @@ pub mod ports;
 pub mod queries;
 pub mod financial_queries;
 pub mod party_queries;
+pub mod commands;
 
 pub use dto::{
     AccountGroupDto, MoneyDto, TrialBalanceReportDto, TrialBalanceRowDto,
     BalanceSheetDto, ProfitAndLossDto, CashFlowSummaryDto, FinancialStatementsReportDto,
-    ControlAccountSideDto, PartyBalanceDto, ReconciliationSourceLineDto, PartyAttributionReportDto,
+    ControlAccountSideDto, PartyBalanceDto, ReconciliationSourceLineDto, PartyAttributionReportDto, JournalPostingResultDto,
 };
-pub use ports::{AccountingReadRepository, PartyDirectoryReadRepository, LedgerRecord, RepositoryError};
+pub use ports::{AccountingReadRepository, PartyDirectoryReadRepository, LedgerRecord, RepositoryError, AuthorizationError, JournalPostingAuthorizer, JournalPostingTransaction, AccountingUnitOfWork};
 pub use queries::{AccountingQueries, ApplicationError, TrialBalanceRequest};
 pub use financial_queries::FinancialStatementsRequest;
 pub use party_queries::PartyAttributionRequest;
+pub use commands::JournalCommands;
