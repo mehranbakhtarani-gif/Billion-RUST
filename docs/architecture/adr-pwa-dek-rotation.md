@@ -72,6 +72,6 @@ Do not implement in-place or best-effort DEK replacement. Implement an explicit,
 
 - No rotation code is authorized by this ADR; the current single-envelope prototype remains enrollment/unlock infrastructure only.
 - Current record AAD and IndexedDB schema are insufficient for safe staged DEK rotation. A format/schema migration and key-generation-aware store must precede implementation.
-- A first KEK rewrap cryptographic primitive and vault orchestration are implemented in code, with unit tests pending CI. Atomic IndexedDB replacement, lifecycle integration, multi-tab coordination and production security review remain unimplemented.
+- The KEK rewrap primitive, vault orchestration, atomic IndexedDB compare-and-swap replacement, and locked workspace lifecycle/runtime integration are implemented as a prototype with unit coverage. Cross-tab coordination currently relies on the existing lock BroadcastChannel plus IndexedDB transaction serialization; dedicated two-tab concurrent-rewrap browser coverage and production security review remain outstanding.
 - Recovery, backup/restore, nonce allocation, tab liveness and independent security review remain blockers for production use.
 - This document does not change the PWA UI contract; ui-spec/PRESENTATION.md remains unchanged.
