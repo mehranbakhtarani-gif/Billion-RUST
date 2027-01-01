@@ -120,6 +120,9 @@ where
     where
         F: FnMut(SyncValidationWorkerRun),
     {
+        let poll_interval = poll_interval
+            .max(Duration::from_millis(100))
+            .min(Duration::from_secs(60));
         while !shutdown.load(Ordering::Acquire) {
             let report = self.run_once().await?;
             on_report(report);
