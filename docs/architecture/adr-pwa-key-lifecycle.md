@@ -165,3 +165,8 @@ This is cooperative cancellation and result invalidation, not hard revocation or
 - A delayed-encryption regression test locks the session before transaction creation and verifies that neither record is persisted.
 
 This closes the session-to-local-commit path for callers using the new method. The legacy raw-key method remains for compatibility and must not be used by new protected workflows. Read/decrypt paths, key-envelope writes/deletes and application lifecycle wiring still need session-bound wrappers. IndexedDB abort is best-effort once a transaction has completed; this is not hard revocation or a guarantee against hostile same-origin code.
+
+
+## Session-bound local record read — prototype
+
+The IndexedDB adapter now exposes `readDecryptedWithSession`. It loads the encrypted envelope without retaining a key, then obtains the active DEK through `WorkspaceKeySession.withKey` only for decryption. If the session is locked before key acquisition, the read fails closed; if it is locked during WebCrypto, the late plaintext result is rejected by the lease. The raw `read()` method remains available for encrypted-envelope maintenance and compatibility.
