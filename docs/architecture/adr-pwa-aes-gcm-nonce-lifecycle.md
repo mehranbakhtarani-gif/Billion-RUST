@@ -72,9 +72,9 @@ A block-reservation optimization may be considered later only if every reserved 
 
 ## Prototype implementation note (2027-01-02)
 
-An isolated allocator prototype has been added to IndexedDB schema v3:
+An isolated allocator prototype has been added to IndexedDB schema v3. Its namespace initialization now requires the four-byte prefix from the caller's key-generation descriptor:
 
-- `createNonceNamespace(generationId)` inserts a random 32-bit prefix and counter state with insert-only semantics.
+- `createNonceNamespace(generationId, noncePrefix)` inserts the exact four-byte prefix supplied by the key-generation descriptor and counter state with insert-only semantics. The allocator no longer generates its own prefix.
 - `allocateNonce(generationId)` reserves one prefix||big-endian-uint64 value in a read-write transaction and returns it only after transaction completion. Failed reservations issue no nonce; committed gaps are allowed.
 - The counter is stored as a canonical decimal string to avoid depending on IndexedDB BigInt structured-clone behavior. Exhaustion is represented explicitly and fails closed.
 - Unit coverage exercises concurrent allocation from two database connections, close/reopen persistence, missing namespaces, duplicate initialization and exhausted state.
