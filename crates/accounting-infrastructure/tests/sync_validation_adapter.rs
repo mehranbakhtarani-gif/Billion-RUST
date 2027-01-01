@@ -8,7 +8,7 @@ use accounting_application::{
 };
 use accounting_infrastructure::{
     KmsBackedTenantPayloadDecryptor, KmsKeyUnwrapper, PgSyncValidationRepository,
-    PgTenantDataKeyUnwrapper, TenantKeyUnwrapError,
+    PgTenantDataKeyUnwrapper, PgSyncValidationTenantScheduler, TenantKeyUnwrapError,
 };
 use aes_gcm::{aead::{Aead, Payload}, Aes256Gcm, KeyInit, Nonce};
 use async_trait::async_trait;
@@ -151,6 +151,10 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
         .connect(&database_url)
         .await
         .expect("connect using isolated validator role");
+    let scheduler = PgSyncValidationTenantScheduler::new(pool.clone());
+    let ready_tenants = scheduler.ready_tenants(10).await.unwrap();
+    assert!(ready_tenants.iter().any(|tenant| tenant == TENANT_ID));
+
     let repository = PayloadInjectingRepository {
         inner: PgSyncValidationRepository::new(pool.clone()),
         ciphertext: encrypted_journal_snapshot(
@@ -255,5 +259,9 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
     assert_eq!(last_error.as_deref(), Some("tenant_key_unavailable"));
     assert!(backoff_scheduled);
     retry_tx.commit().await.unwrap();
+
+    let ready_after_retry = scheduler.ready_tenants(10).await.unwrap();
+    assert!(!ready_after_retry.iter().any(|tenant| tenant == TENANT_ID),
+        "future retry jobs must not cause a hot scheduler loop");
     pool.close().await;
 }
