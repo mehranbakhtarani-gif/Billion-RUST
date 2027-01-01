@@ -574,3 +574,20 @@
 - [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
 - [ ] سنجش هزینهٔ ساخت Worker مجزا و در صورت نیاز طراحی pool محدود با health state صریح؛ reuse Worker خراب ممنوع است.
 - UI محصول تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+
+## 35. طراحی چرخش امن DEK و بازیابی پس از crash — تصمیم معماری پیشنهادی
+
+- [x] تفکیک صریح KEK rewrap از DEK rotation؛ تغییر passphrase/KDF نباید بی‌دلیل داده‌های حسابداری را دوباره رمزنگاری کند.
+- [x] ثبت محدودیت فعلی: AAD رکوردها هنوز key-generation را bind نمی‌کند و schema فعلی برای نگهداری هم‌زمان نسل قدیم/جدید کافی نیست.
+- [x] افزودن ADR برای staged migration، manifest و تعویض اتمیک active-generation، نگهداری rollback material و بازیابی crash.
+- [x] تعریف الزام پوشش تمام رکوردها، revisionها، outbox، metadata/indexها، quota exhaustion و تست crash injection.
+- [ ] بازبینی مستقل امنیتی ADR و تأیید مدل قفل/lease بین‌تبری پیش از پیاده‌سازی.
+- [ ] طراحی و پیاده‌سازی جداگانه KEK rewrap با salt/nonce تازه و تست عدم تغییر ciphertext رکوردها.
+- [ ] طراحی نسخه‌بندی key-generation در record AAD و IndexedDB schema، همراه compatibility reader.
+- [ ] پیاده‌سازی staged DEK rotation و تست اتمیک بودن cutover، rollback و garbage collection.
+- [ ] تکمیل nonce allocation، backup/restore و تست مرورگر واقعی پیش از هر ادعای production readiness.
+
+ADR: docs/architecture/adr-pwa-dek-rotation.md
+این مرحله صرفاً تصمیم معماری پیشنهادی است؛ هیچ کد چرخش کلید یا مهاجرت داده در این مرحله پیاده‌سازی نشده است. UI محصول تغییر نکرده و ui-spec/PRESENTATION.md دست‌نخورده باقی می‌ماند.
