@@ -678,3 +678,16 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 
 
 اعتبارسنجی تکمیلی زیرمرحله ۳۹: پس از افزودن تست gap و مرز نهایی uint64، هر دو CI روی commit کد `9d06d90bc0eeac826c3bad899623e7bfc134a47d` با موفقیت پایان یافتند: PWA `53210235048` و Rust `53210235043`. تغییرات زیرمرحلهٔ ۴۰ مستنداتی‌اند و روی commit مستنداتی جدید CI جداگانه‌ای گزارش نشده است.
+
+
+## 41. هم‌راستا کردن nonce namespace با prefix نسل DEK
+
+- [x] حذف تولید مستقل prefix در IndexedDB allocator؛ `createNonceNamespace` اکنون prefix چهار‌بایتی descriptor نسل DEK را اجباری دریافت می‌کند.
+- [x] رد prefix با طول نامعتبر پیش از شروع تراکنش و ذخیرهٔ کپی مستقل بایت‌ها.
+- [x] افزودن تست برای رد طول نامعتبر و اثبات اینکه nonceهای تخصیص‌یافته دقیقاً prefix ورودی descriptor را حفظ می‌کنند.
+- [ ] افزودن API descriptor نسل DEK و احراز generationId/prefix در AAD envelope نسخهٔ ۲.
+- [ ] اتصال ساخت namespace به lifecycle ایجاد نسل جدید با عملیات crash-safe و insert-only.
+- [ ] تست mismatch بین descriptor احراز‌شده و prefix ذخیره‌شده، و سناریوهای هم‌زمانی/بازیابی.
+- [ ] اجرای PWA/Rust CI روی commitهای کد این زیرمرحله و ثبت نتیجهٔ واقعی.
+
+این تغییر فقط قرارداد primitive را اصلاح می‌کند؛ هنوز envelope v2، record v2 یا اتصال allocator به مسیر رمزگذاری فعال نشده‌اند. رمزنگاری فعلی production-safe نیست و UI محصول تغییری نکرده است.
