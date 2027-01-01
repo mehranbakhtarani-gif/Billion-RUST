@@ -49,6 +49,14 @@ impl RepositoryError {
     }
 }
 
+impl std::fmt::Display for RepositoryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for RepositoryError {}
+
 /// Read port owned by Application and implemented by Infrastructure.
 /// Every call is explicitly scoped to a verified tenant context. Implementations
 /// must return complete ledger history through the requested date.
