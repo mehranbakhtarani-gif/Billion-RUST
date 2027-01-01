@@ -1,0 +1,76 @@
+# ADR: PWA workspace key lifecycle
+
+- Status: Proposed; implementation is blocked on security review and a browser/WASM KDF prototype.
+- Date: 2027-01-01
+- Scope: Workspace data-encryption keys (DEKs) used by the installable PWA's IndexedDB records.
+
+## Problem
+
+The PWA currently generates a non-extractable AES-256-GCM key for tests and accepts a key supplied by its caller. It does not persist, unlock, lock, recover, rotate or replace that key. Persisting a non-extractable CryptoKey in IndexedDB would improve key handling but is not an unlock mechanism: same-origin JavaScript can retrieve and use it, and an XSS compromise can operate on data while the application is unlocked.
+
+The native SQLite adapter already has a version-1 passcode wrapping format using Argon2id and AES-256-GCM. It accepts passcodes of only 4–64 characters and uses Argon2id parameters of 19 MiB, two iterations and one lane. That format is a useful implementation reference, not a policy to copy blindly into the browser. The PWA must not silently inherit its four-character minimum or its plaintext envelope metadata.
+
+## Proposed key hierarchy
+
+1. Generate a random 256-bit DEK for each tenant/device local workspace. The DEK encrypts record envelopes through WebCrypto AES-GCM.
+2. Derive a key-encryption key (KEK) from a user passphrase using Argon2id with a versioned, recorded parameter set and a fresh 128-bit salt. The browser's WebCrypto API does not provide Argon2id.
+3. Import the derived KEK into WebCrypto as a non-extractable AES-GCM key, and use it to encrypt the DEK. The wrapping envelope contains only format/KDF version, salt, nonce and ciphertext. Do not store tenant IDs, device IDs, passphrase hints or a DEK fingerprint in plaintext metadata.
+4. Bind the wrapping ciphertext with AAD containing tenant ID, device ID, key-envelope ID, envelope schema version and purpose. The caller must supply the expected context during unlock; context mismatch fails closed.
+5. After successful unwrap, import the DEK as a non-extractable AES-GCM CryptoKey for record operations. Keep only the CryptoKey handle in the active session; do not persist a plaintext DEK.
+6. Clear transient byte arrays on a best-effort basis after import/unwrap. JavaScript runtimes do not provide a reliable guarantee that all copies or garbage-collected buffers have been zeroized; document this limitation.
+
+## KDF and WASM boundary
+
+- Keep AES-GCM, key import/export/wrapping and record encryption in browser-native WebCrypto.
+- Do not implement AES-GCM in WASM.
+- Evaluate a narrow Rust/WASM Argon2id derivation function so the browser can reuse the project's existing Argon2id implementation and parameter semantics. This is a concrete, bounded KDF use case, not a reason to move storage, WebCrypto or the whole Application layer into WASM.
+- Before accepting this direction, isolate the KDF into a small pure-Rust crate without SQLx/SQLite dependencies, add native/WASM known-answer parity tests, test memory limits and execution time on supported mobile devices, and verify that the WASM artifact is bundled locally for offline use.
+- Compare that option with a maintained, audited browser Argon2id implementation. Do not ship an ad-hoc JavaScript KDF or silently downgrade to PBKDF2.
+- The KDF parameters and passphrase policy must be versioned in the envelope. Parameter upgrades require rewrapping, not reinterpretation of old envelopes.
+
+## Passphrase policy
+
+- The native v1 minimum of four characters is not acceptable as a new browser security policy.
+- Proposed new enrollment policy: require a strong passphrase of at least 12 characters; allow long passphrases and Unicode. Decide normalization explicitly and test it across Rust/WASM and browser implementations. Do not trim or normalize characters implicitly unless the policy explicitly defines that behavior.
+- Do not change the existing native v1 envelope in place. A future stronger policy must use a new envelope version and an explicit migration/reenrollment flow.
+- Client-side attempt throttling is only a usability control; it cannot prevent offline brute-force attacks against a copied envelope. KDF cost and passphrase entropy remain essential.
+
+## Lock, recovery and device lifecycle
+
+- Lock clears the active key-provider reference, rejects new protected operations, aborts cancellable work, closes the local database handle where practical, and broadcasts a lock event to other tabs. This is best-effort memory hygiene, not a guarantee of zeroization.
+- Unlock must authenticate the wrapped DEK before enabling protected reads/writes. Wrong passphrase, malformed envelope, wrong tenant/device, unsupported version or failed authentication all fail closed with non-oracular user-facing errors.
+- Recovery and device replacement are not yet decided. A passcode-wrapped key tied to one device is not, by itself, a recovery mechanism. Recovery must be a separate, explicit, user-controlled process and must not introduce a server-held plaintext key or a hidden master key.
+- Rotation must rewrap the DEK when only the passphrase/KDF policy changes. If the DEK itself rotates, re-encrypt all records into a staged generation, verify the staged data, and atomically switch the active generation; retain rollback material until verification succeeds.
+- Logout, tenant switching, account removal and device revocation need explicit lock/cleanup semantics. Never persist bearer or refresh tokens in the local database.
+
+## Nonce and record-key lifecycle
+
+- This ADR does not declare the current random 96-bit record nonce strategy production-ready. AES-GCM nonce uniqueness per key must be enforced across tabs, crashes, restores and backup imports.
+- Wrapping a DEK again must use a fresh salt and fresh nonce. Never reuse a nonce with the same KEK.
+- A separate nonce-allocation design and volume limits are required before production. A durable per-key counter may be evaluated, but its allocation must be atomic across tabs and safe under restore/rollback; counter state must not be reset while the same key remains active.
+
+## Threat model and limits
+
+- Passphrase wrapping protects a copied offline database against straightforward key disclosure, subject to passphrase strength and KDF cost.
+- It does not protect an unlocked application from same-origin XSS, malicious extensions, compromised dependencies, developer tools, keylogging or a hostile device.
+- A non-extractable CryptoKey reduces accidental key export but is not an origin security boundary.
+- CSP, strict dependency review, output encoding, safe session design, origin isolation and update integrity remain mandatory controls.
+- Browser storage can be evicted or copied. Persistent-storage requests and backups improve resilience but do not guarantee durability.
+- Recovery must be tested separately from ordinary unlock. No plaintext fallback is permitted.
+
+## Required validation before acceptance
+
+- Security review of key hierarchy, passphrase policy, AAD, envelope versioning and error behavior.
+- Native/WASM Argon2id known-answer parity and mobile performance tests, or documented selection of an audited browser KDF.
+- Wrong passphrase, wrong tenant/device, tampered salt/nonce/ciphertext, malformed envelope, unsupported version and interrupted unlock tests.
+- Multi-tab lock/unlock, tenant switching, logout, device replacement, key rotation and crash recovery tests.
+- Nonce uniqueness tests across concurrent tabs, process restarts and backup/restore.
+- Browser support matrix and XSS/same-origin threat-model review.
+- End-to-end encrypted backup/recovery drill before any production-readiness claim.
+
+## Consequences
+
+- The current PWA key API remains a test/foundation primitive only; it is not a production key vault.
+- No persistent CryptoKey, passphrase wrapping, recovery or rotation behavior is implemented by this ADR.
+- The current native wrapping envelope v1 remains unchanged.
+- The ADR remains Proposed until the KDF choice, recovery model and security review are complete.
