@@ -562,6 +562,7 @@ impl SyncIngressRepository for PgAccountingStore {
             || operation.aggregate_id.len() > 160
             || operation.schema_version != 1
             || operation.aggregate_revision == 0
+            || operation.aggregate_revision > i64::MAX as u64
             || operation.device_sequence == 0
             || operation.device_sequence > i64::MAX as u64
             || operation.encrypted_payload.is_empty()
@@ -708,6 +709,7 @@ impl SyncIngressRepository for PgAccountingStore {
     async fn pull_accepted(
         &self,
         context: &AuthenticatedContext,
+        device_id: &str,
         cursor: Option<&str>,
         limit: usize,
     ) -> Result<SyncPullPage, RepositoryError> {
@@ -722,6 +724,7 @@ impl SyncIngressRepository for PgAccountingStore {
         if after < 0 { return Err(repository_error("invalid_sync_cursor", "sync cursor cannot be negative")); }
         let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
         let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let device = parse_uuid(device_id, "device_id")?;
         let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
         let permitted: bool = database(sqlx::query_scalar(
             "SELECT EXISTS (
@@ -733,6 +736,11 @@ impl SyncIngressRepository for PgAccountingStore {
             )"
         ).bind(tenant).bind(actor).fetch_one(&mut *tx).await)?;
         if !permitted { return Err(repository_error("forbidden", "sync.pull permission is required")); }
+        let enrolled: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM tenant_devices
+             WHERE tenant_id=$1 AND device_id=$2 AND actor_user_id=$3 AND revoked_at IS NULL)"
+        ).bind(tenant).bind(device).bind(actor).fetch_one(&mut *tx).await)?;
+        if !enrolled { return Err(repository_error("device_not_enrolled", "active enrolled device is required")); }
 
         let rows = database(sqlx::query(
             "SELECT o.aggregate_type, o.aggregate_id, o.aggregate_revision,
