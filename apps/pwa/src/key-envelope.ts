@@ -61,8 +61,8 @@ function assertKek(kek: CryptoKey): void {
   }
 }
 
-function validateEnvelope(envelope: WrappedDekEnvelope): void {
-  if (envelope.version !== ENVELOPE_VERSION || envelope.kdf !== KDF_ID ||
+export function validateWrappedDekEnvelope(envelope: WrappedDekEnvelope): void {
+  if (!envelope || envelope.version !== ENVELOPE_VERSION || envelope.kdf !== KDF_ID ||
       envelope.memoryKiB !== KDF_MEMORY_KIB || envelope.iterations !== KDF_ITERATIONS ||
       envelope.parallelism !== KDF_PARALLELISM ||
       !(envelope.salt instanceof Uint8Array) || envelope.salt.byteLength !== SALT_BYTES ||
@@ -121,7 +121,7 @@ export async function unwrapDek(
   cryptoProvider: Crypto = globalThis.crypto
 ): Promise<CryptoKey> {
   assertKek(kek);
-  validateEnvelope(envelope);
+  validateWrappedDekEnvelope(envelope);
   let rawDek: Uint8Array | undefined;
   try {
     const plaintext = await cryptoProvider.subtle.decrypt(
