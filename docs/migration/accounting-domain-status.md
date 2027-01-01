@@ -101,17 +101,18 @@ Last updated: 2027-01-01
 - Full CI passed on head `2ff8f6d573a773fd906e13f044a6973860dd188b` in run [#53091298952](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53091298952): fmt, workspace tests, Clippy, PostgreSQL migration, restricted runtime-role checks and SQLx integration tests.
 
 
-## Offline-first architecture decision (ADR-0007)
+## Offline-first architecture and sync status
 
-- Replaced draft-only offline capture with a local-first operating model: enrolled devices must be able to read cached authorized data, validate and durably commit journals, and calculate local reports without network access.
-- A local journal commit and central server acceptance are separate states. Local journal revision and immutable outbox operation must be committed atomically in the local database.
-- SQLite is the preferred durable local-store candidate; IndexedDB may support a PWA but is not yet accepted as the sole durable store for accounting data because of browser quota/eviction and recovery constraints.
-- The recommended durable client direction is Tauri + replaceable web UI + shared Rust core + SQLite; final platform choice and SQLite encryption/recovery still require validation.
-- Sync uses globally unique operation IDs, device-scoped sequence numbers, idempotent push, cursor-based pull and explicit conflict/rejection states. Journals must never use last-write-wins.
-- Server revalidates global constraints and current permissions. Offline work cannot observe remote revocation or period closure until reconnect; conflicting local records are preserved, never silently discarded.
-- Device-bound, tenant-scoped, permission-scoped and time-bounded offline authorization grants, device enrollment, local encryption/key recovery, sync endpoints and crash/multi-device tests remain unimplemented.
-- Detailed protocol and acceptance criteria: [offline-first accounting and synchronization](../architecture/offline-first-accounting-and-sync.md).
-
+- Local-first contracts and a SQLite adapter now support durable local revisions, atomic aggregate-plus-outbox commits, idempotent replay, device sequence allocation and transactional pull-page application.
+- The offline journal vertical slice reuses Domain posting validation, serializes exact `i128` money as decimal strings, encrypts the payload with AES-256-GCM and signs the immutable envelope with an Ed25519 device identity.
+- Per-device Argon2id key wrapping and device-key sealing primitives exist. Production OS keystore integration, key recovery, server key delivery, rotation and encrypted backup/restore are not complete.
+- Device enrollment uses a one-time challenge and Ed25519 proof-of-possession. Device revocation and sync ingress/pending-validation events are written to the append-only audit log in the same database transaction as the operation.
+- PostgreSQL stores immutable sync ingress receipts separately from immutable terminal validation decisions. Only the dedicated validator workload is intended to insert terminal decisions; the API runtime can read but cannot manufacture central acceptance. Accepted-only pull reads the terminal-decision cursor.
+- The sync API authenticates the user and enrolled device, checks current tenant permissions, verifies device signatures and payload hashes, and records new operations as `pending_validation`. It does not treat an encrypted payload as a centrally accepted journal.
+- ADR-0007 defines the server-readable tenant DEK model required for authoritative central validation: KMS/HSM-wrapped tenant keys, narrowly scoped worker unwrap access, device key delivery, key IDs/versioning and rotation. The KMS adapter and key-delivery endpoint are not yet implemented.
+- The server-side decrypt/Domain validation worker, central draft persistence, terminal decision writer, acceptance audit event, offline-grant issuance endpoint, dependency scheduling/retry policy, and complete multi-device acceptance tests remain open. Until those are delivered, operations remain pending and are not returned by accepted-only pull.
+- P2P/WebRTC, local-folder, Supabase/cloud adapters, three-device mesh/relay, browser IndexedDB client integration and encrypted backup/restore remain required for Hesab2 capability parity; none is considered complete merely because the central push/pull foundation exists.
+- Detailed protocol and acceptance criteria: [offline-first accounting and synchronization](../architecture/offline-first-accounting-and-sync.md) and [ADR-0007: server-readable tenant data keys](../architecture/adr/0007-server-readable-tenant-data-keys.md).
 
 ## Hesab2 feature parity baseline
 
