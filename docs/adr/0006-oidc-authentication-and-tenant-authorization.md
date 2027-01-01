@@ -1,6 +1,6 @@
 # ADR-0006: Provider-Neutral OIDC Authentication and Tenant Authorization
 
-- Status: Accepted as provider-neutral boundary; concrete OIDC provider and verifier deferred
+- Status: Proposed; provider-neutral API boundary partially implemented, concrete OIDC provider and verifier deferred
 - Date: 2027-01-01
 - Scope: identity boundary, tenant membership, permission evaluation and browser/API security
 
