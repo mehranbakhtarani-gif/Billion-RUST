@@ -155,3 +155,13 @@ WorkspaceKeySession.withKey now scopes protected work to the current session gen
 - The legacy getKey() remains available for compatibility and returns a key handle that cannot be revoked. New protected workflows should use withKey() and avoid retaining key handles.
 
 This is cooperative cancellation and result invalidation, not hard revocation or guaranteed memory zeroization. The ADR remains Proposed; production use still requires integration at every protected-operation boundary, browser lifecycle wiring and independent security review.
+
+
+## Session-bound IndexedDB revision/outbox commit — prototype
+
+- Added `commitRevisionAndOutboxWithSession` so callers do not pass or retain a raw DEK handle for the normal local-commit path.
+- The store receives the session lease's AbortSignal. It checks cancellation after WebCrypto encryption and before opening the IndexedDB transaction.
+- If the session locks while the IndexedDB transaction is active, the store aborts the transaction. Revision and outbox remain an atomic pair.
+- A delayed-encryption regression test locks the session before transaction creation and verifies that neither record is persisted.
+
+This closes the session-to-local-commit path for callers using the new method. The legacy raw-key method remains for compatibility and must not be used by new protected workflows. Read/decrypt paths, key-envelope writes/deletes and application lifecycle wiring still need session-bound wrappers. IndexedDB abort is best-effort once a transaction has completed; this is not hard revocation or a guarantee against hostile same-origin code.
