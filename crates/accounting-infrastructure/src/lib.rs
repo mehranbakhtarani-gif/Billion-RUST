@@ -86,16 +86,20 @@ async fn begin_tenant_transaction(pool: &PgPool, tenant_id: &str) -> Result<Tran
     Ok(tx)
 }
 
-async fn load_chart(tx: &mut Transaction<'static, Postgres>, tenant: Uuid) -> Result<ChartOfAccounts, RepositoryError> {
-    let rows = database(sqlx::query(
-        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \
-         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \
+async fn load_chart(tx: &mut Transaction<'static, Postgres>, tenant: Uuid, lock_rows: bool) -> Result<ChartOfAccounts, RepositoryError> {
+    let statement = if lock_rows {
+        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \\
+         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \\
+         WHERE a.tenant_id = $1 ORDER BY a.code FOR SHARE OF a"
+    } else {
+        "SELECT a.code, a.title, a.level, p.code AS parent_code, a.account_group, a.normal_side, a.requires_party, a.is_active \\
+         FROM accounts a LEFT JOIN accounts p ON p.tenant_id = a.tenant_id AND p.id = a.parent_account_id \\
          WHERE a.tenant_id = $1 ORDER BY a.code"
-    ).bind(tenant).fetch_all(&mut **tx).await)?;
+    };
+    let rows = database(sqlx::query(statement).bind(tenant).fetch_all(&mut **tx).await)?;
     let accounts = rows.iter().map(account_from_row).collect::<Result<Vec<_>, _>>()?;
     ChartOfAccounts::new(accounts).map_err(|error| repository_error("invalid_chart_of_accounts", error))
 }
-
 async fn load_journal(
     tx: &mut Transaction<'static, Postgres>,
     tenant: Uuid,
@@ -137,13 +141,13 @@ async fn load_journal(
         "closing" => LedgerEntryKind::Closing,
         _ => return Err(repository_error("invalid_ledger_entry_kind", kind)),
     };
-    let rows = database(sqlx::query(
-        "SELECT a.code AS account_code, l.description, l.debit_minor_units::text AS debit_units, \
+    let line_query = "SELECT a.code AS account_code, l.description, l.debit_minor_units::text AS debit_units, \
          l.credit_minor_units::text AS credit_units, l.party_id::text AS party_id, \
          l.cost_center_id::text AS cost_center_id, l.project_id::text AS project_id \
          FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id \
-         WHERE l.tenant_id = $1 AND l.journal_id = $2 ORDER BY l.line_number"
-    ).bind(tenant).bind(journal_id).fetch_all(&mut **tx).await)?;
+         WHERE l.tenant_id = $1 AND l.journal_id = $2 ORDER BY l.line_number";
+    let line_query = if for_update { format!("{line_query} FOR SHARE OF l, a") } else { line_query.to_owned() };
+    let rows = database(sqlx::query(&line_query).bind(tenant).bind(journal_id).fetch_all(&mut **tx).await)?;
     let mut lines = Vec::with_capacity(rows.len());
     for row in rows {
         let account_code: String = database(row.try_get("account_code"))?;
@@ -184,7 +188,7 @@ impl AccountingReadRepository for PgAccountingStore {
     async fn load_chart_of_accounts(&self, context: &AuthenticatedContext) -> Result<ChartOfAccounts, RepositoryError> {
         let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
         let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
-        let chart = load_chart(&mut tx, tenant).await?;
+        let chart = load_chart(&mut tx, tenant, false).await?;
         database(tx.commit().await)?;
         Ok(chart)
     }
@@ -275,7 +279,7 @@ impl JournalPostingTransaction for PgPostingTransaction {
 
     async fn load_chart_of_accounts(&mut self) -> Result<ChartOfAccounts, RepositoryError> {
         let tenant = self.tenant_id;
-        load_chart(self.tx()?, tenant).await
+        load_chart(self.tx()?, tenant, true).await
     }
 
     async fn load_fiscal_period(&mut self, fiscal_year: u16) -> Result<FiscalPeriod, RepositoryError> {
