@@ -326,9 +326,10 @@ impl LocalAccountingStore for SqliteLocalStore {
          .bind(&result.operation_id).bind(result.payload_hash.to_vec())
          .execute(&mut *tx).await.map_err(db)?;
         if update.rows_affected() != 1 { return Err(LocalStoreError::NotFound); }
-        sqlx::query(
+        let aggregate = sqlx::query(
             "UPDATE local_aggregates SET state=? WHERE source_operation_id=?"
         ).bind(state).bind(&result.operation_id).execute(&mut *tx).await.map_err(db)?;
+        if aggregate.rows_affected() != 1 { return Err(LocalStoreError::NotFound); }
         tx.commit().await.map_err(db)
     }
 
