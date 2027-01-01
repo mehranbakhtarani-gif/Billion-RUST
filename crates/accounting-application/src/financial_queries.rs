@@ -19,7 +19,7 @@ pub struct FinancialStatementsRequest {
 }
 
 impl<R: AccountingReadRepository> crate::queries::AccountingQueries<R> {
-    pub fn financial_statements(
+    pub async fn financial_statements(
         &self,
         request: FinancialStatementsRequest,
     ) -> Result<FinancialStatementsReportDto, ApplicationError> {
@@ -31,11 +31,11 @@ impl<R: AccountingReadRepository> crate::queries::AccountingQueries<R> {
         ).map_err(ApplicationError::InvalidRequest)?
             .with_drafts(if request.trial_balance.include_drafts { DraftPolicy::IncludeForPreview } else { DraftPolicy::Exclude })
             .with_closing_entries(if request.trial_balance.include_closing_entries { ClosingEntryPolicy::Include } else { ClosingEntryPolicy::Exclude });
-        let chart = self.repository.load_chart_of_accounts()?;
+        let chart = self.repository.load_chart_of_accounts().await?;
         let records = self.repository.load_ledger_records(
             request.trial_balance.date_to,
             request.trial_balance.include_drafts,
-        )?;
+        ).await?;
         let entries: Vec<LedgerEntry<'_>> = records.iter()
             .map(|r| LedgerEntry { journal: &r.journal, kind: r.kind }).collect();
         let tb = compute_trial_balance(&entries, &chart, q).map_err(ApplicationError::Domain)?;
