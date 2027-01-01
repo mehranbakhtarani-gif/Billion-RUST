@@ -108,6 +108,56 @@ describe("workspace key lifecycle", () => {
     expect(session.state).toBe("locked");
   });
 
+  it("rewraps the persisted envelope atomically and preserves the active DEK", async () => {
+    const { store, session, lifecycle } = await setup();
+    const nextPassphrase = new TextEncoder().encode("new-workspace-lifecycle-passphrase");
+    await lifecycle.createAndActivate(passphrase, context, kdf);
+    const original = await store.readKeyEnvelope(context.envelopeId);
+    if (!original) throw new Error("expected persisted envelope");
+
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode("existing-record-ciphertext");
+    const ciphertext = await session.withKey((key) =>
+      crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext)
+    );
+
+    await lifecycle.rewrapFromStore(passphrase, nextPassphrase, context, kdf);
+    expect(session.state).toBe("locked");
+    const replacement = await store.readKeyEnvelope(context.envelopeId);
+    expect(replacement).toBeDefined();
+    expect(replacement?.salt).not.toEqual(original.salt);
+    expect(replacement?.nonce).not.toEqual(original.nonce);
+
+    await expect(lifecycle.unlockFromStore(passphrase, context, kdf))
+      .rejects.toThrow("authentication failed");
+    await lifecycle.unlockFromStore(nextPassphrase, context, kdf);
+    const recovered = await session.withKey((key) =>
+      crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext)
+    );
+    expect(new TextDecoder().decode(recovered)).toBe("existing-record-ciphertext");
+
+    // A stale writer must not overwrite the newly committed envelope.
+    expect(await store.replaceKeyEnvelopeIfMatches(context.envelopeId, original, original)).toBe(false);
+    expect(await store.readKeyEnvelope(context.envelopeId)).toEqual(replacement);
+  });
+
+  it("keeps the stored envelope unchanged when the current passphrase is wrong", async () => {
+    const { store, session, lifecycle } = await setup();
+    await lifecycle.createAndActivate(passphrase, context, kdf);
+    const original = await store.readKeyEnvelope(context.envelopeId);
+    const wrongPassphrase = new TextEncoder().encode("incorrect-current-passphrase");
+
+    await expect(lifecycle.rewrapFromStore(
+      wrongPassphrase,
+      new TextEncoder().encode("replacement-passphrase"),
+      context,
+      kdf
+    )).rejects.toThrow("rewrap authentication failed");
+
+    expect(await store.readKeyEnvelope(context.envelopeId)).toEqual(original);
+    expect(session.state).toBe("locked");
+  });
+
   it("rejects unlock when no persisted envelope exists", async () => {
     const { session, lifecycle } = await setup();
     await expect(lifecycle.unlockFromStore(passphrase, context, kdf))
