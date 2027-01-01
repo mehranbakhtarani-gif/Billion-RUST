@@ -1,0 +1,89 @@
+import "fake-indexeddb/auto";
+import { webcrypto } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { createWorkspacePwaRuntime } from "../src/workspace-runtime.js";
+import type { KdfWorkerClient } from "../src/kdf-worker-client.js";
+import type { WorkspaceLockChannel } from "../src/key-tab-coordinator.js";
+
+Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+
+const context = { tenantId: "tenant-runtime", deviceId: "device-runtime", envelopeId: "runtime-workspace" };
+const passphrase = new TextEncoder().encode("runtime-composition-test-passphrase");
+
+class FakeChannel implements WorkspaceLockChannel {
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  closed = false;
+  postMessage(_message: unknown): void {
+    if (this.closed) throw new Error("channel closed");
+  }
+  close(): void { this.closed = true; }
+}
+
+function createTestKdf() {
+  let closed = false;
+  const client = {
+    async deriveKey(password: Uint8Array, salt: Uint8Array): Promise<CryptoKey> {
+      if (closed) throw new Error("worker closed");
+      const input = new Uint8Array(password.byteLength + salt.byteLength);
+      input.set(password);
+      input.set(salt, password.byteLength);
+      const digest = await crypto.subtle.digest("SHA-256", input);
+      input.fill(0);
+      return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    },
+    close() { closed = true; }
+  };
+  return { client: client as unknown as KdfWorkerClient, isClosed: () => closed };
+}
+
+const runtimes: Array<Awaited<ReturnType<typeof createWorkspacePwaRuntime>>> = [];
+afterEach(() => {
+  for (const runtime of runtimes.splice(0)) runtime.dispose();
+});
+
+describe("workspace PWA runtime composition", () => {
+  it("composes IndexedDB, KDF worker, key session and cross-tab lock lifecycle", async () => {
+    const kdf = createTestKdf();
+    const channel = new FakeChannel();
+    const runtime = await createWorkspacePwaRuntime({
+      databaseName: "workspace-runtime-" + crypto.randomUUID(),
+      opaqueWorkspaceChannelId: "opaque-workspace-001",
+      cryptoProvider: webcrypto,
+      createKdfWorkerClient: () => kdf.client,
+      createLockChannel: (name) => {
+        expect(name).toBe("billion-rust:workspace-key:v1:opaque-workspace-001");
+        return channel;
+      }
+    });
+    runtimes.push(runtime);
+
+    await runtime.createAndActivate(passphrase, context);
+    expect(runtime.state).toBe("unlocked");
+    expect(await runtime.localStore.readKeyEnvelope(context.envelopeId)).toBeDefined();
+
+    runtime.lock();
+    expect(runtime.state).toBe("locked");
+
+    await runtime.unlockFromStore(passphrase, context);
+    expect(runtime.state).toBe("unlocked");
+
+    runtime.dispose();
+    expect(runtime.state).toBe("locked");
+    expect(channel.closed).toBe(true);
+    expect(kdf.isClosed()).toBe(true);
+    expect(() => runtime.lock()).toThrow("disposed");
+    await expect(runtime.unlockFromStore(passphrase, context)).rejects.toThrow("disposed");
+  });
+
+  it("cleans up resources when channel construction fails", async () => {
+    const kdf = createTestKdf();
+    await expect(createWorkspacePwaRuntime({
+      databaseName: "workspace-runtime-failure-" + crypto.randomUUID(),
+      opaqueWorkspaceChannelId: "opaque-workspace-failure",
+      cryptoProvider: webcrypto,
+      createKdfWorkerClient: () => kdf.client,
+      createLockChannel: () => { throw new Error("channel unavailable"); }
+    })).rejects.toThrow("channel unavailable");
+    expect(kdf.isClosed()).toBe(true);
+  });
+});
