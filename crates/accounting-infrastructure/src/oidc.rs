@@ -137,10 +137,10 @@ impl OidcBearerVerifier {
             .map_err(|_| AuthenticationError::VerifierUnavailable)?;
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|_| AuthenticationError::VerifierUnavailable)?;
-        let keys = value.get("keys").and_then(Value::as_array)
-            .filter(|keys| !keys.is_empty() && keys.len() <= 100)
-            .ok_or(AuthenticationError::VerifierUnavailable)?;
-        let _ = keys;
+        match value.get("keys").and_then(Value::as_array) {
+            Some(keys) if !keys.is_empty() && keys.len() <= 100 => {}
+            _ => return Err(AuthenticationError::VerifierUnavailable),
+        }
         *self.inner.jwks.write().await = Some(CachedJwks { value: value.clone(), fetched_at: Instant::now() });
         Ok(value)
     }
@@ -174,14 +174,17 @@ impl BearerIdentityVerifier for OidcBearerVerifier {
     }
 }
 
-async fn read_bounded_body(mut response: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, ()> {
+#[derive(Debug)]
+struct BodyReadError;
+
+async fn read_bounded_body(mut response: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, BodyReadError> {
     if response.content_length().is_some_and(|length| length > max_bytes as u64) {
-        return Err(());
+        return Err(BodyReadError);
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| BodyReadError)? {
         if body.len().saturating_add(chunk.len()) > max_bytes {
-            return Err(());
+            return Err(BodyReadError);
         }
         body.extend_from_slice(&chunk);
     }
