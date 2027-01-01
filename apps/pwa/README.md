@@ -38,3 +38,37 @@ Recovery, rotation, device replacement, finalized passphrase policy, nonce uniqu
 Monetary values must be serialized exactly and must never pass through JavaScript floating point.
 
 CI builds the WASM glue into `src/generated` before TypeScript checks, unit tests, Playwright browser tests and Vite bundling. Run `npm install`, `npm run check`, `npm test`, `npm run test:browser` and `npm run build` from this directory.
+
+
+## Workspace runtime composition root
+
+A browser-side composition root is now available:
+
+```ts
+import { createWorkspacePwaRuntime } from "@billion-rust/pwa";
+
+const runtime = await createWorkspacePwaRuntime({
+  databaseName: "billion-rust-local",
+  // Generate/provision an opaque, non-identifying scope shared by tabs
+  // belonging to this workspace. Never put tenant/user secrets here.
+  opaqueWorkspaceChannelId: opaqueWorkspaceScope
+});
+
+// Enrollment:
+await runtime.createAndActivate(passphraseBytes, keyEnvelopeContext);
+
+// Later unlock:
+await runtime.unlockFromStore(passphraseBytes, keyEnvelopeContext);
+
+// Before logout or changing the active tenant/workspace:
+runtime.lock();
+
+// When disposing the browser runtime:
+runtime.dispose(); // locks, broadcasts lock, terminates KDF worker, closes IDB
+```
+
+The runtime exposes the local store and a least-privilege session lease view. It keeps key activation and lock coordination inside the composition root. The opaque channel scope must be stable across tabs for the same workspace and different across unrelated workspaces; it is not an authentication or authorization boundary.
+
+This is the composition root for the encrypted local-store/key subsystem only. It does not implement a React app shell, login/identity provider, server session, tenant selector, navigation, Service Worker, online sync, or production logout flow. The host application must call `runtime.lock()` before changing authenticated identity or active tenant, then dispose/recreate the runtime for the new context. The envelope is retained on ordinary logout/lock so the workspace can be unlocked again; account/device revocation and secure deletion require separate workflows.
+
+Tests use a SHA-256 test KDF double only. Production use must use the generated Rust/WASM Argon2id KDF Worker; the runtime's default factory does this.
