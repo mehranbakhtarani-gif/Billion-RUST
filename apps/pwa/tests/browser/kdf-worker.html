@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>KDF browser integration</title></head>
+<body>
+  <output id="result" data-status="running">Running KDF browser integration…</output>
+  <script type="module">
+    import { createKdfWorkerClient } from "../../src/index.ts";
+
+    const output = document.querySelector("#result");
+    const client = createKdfWorkerClient();
+    try {
+      const encoder = new TextEncoder();
+      const passphrase = encoder.encode("browser-integration-test-passphrase");
+      const salt = Uint8Array.from({ length: 16 }, (_, index) => index + 1);
+      const key = await client.deriveKey(passphrase, salt);
+      if (key.extractable || key.algorithm.name !== "AES-GCM") {
+        throw new Error("Worker returned an unexpected key");
+      }
+
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const plaintext = encoder.encode("structured-clone-round-trip");
+      const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+      const sameKey = await client.deriveKey(passphrase, salt);
+      const recovered = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, sameKey, ciphertext);
+      if (new TextDecoder().decode(recovered) !== "structured-clone-round-trip") {
+        throw new Error("Same-passphrase round trip failed");
+      }
+
+      const wrongSalt = Uint8Array.from(salt, (byte) => byte ^ 0xff);
+      const wrongKey = await client.deriveKey(passphrase, wrongSalt);
+      let wrongKeyRejected = false;
+      try {
+        await crypto.subtle.decrypt({ name: "AES-GCM", iv }, wrongKey, ciphertext);
+      } catch {
+        wrongKeyRejected = true;
+      }
+      if (!wrongKeyRejected) throw new Error("Different salt unexpectedly decrypted ciphertext");
+
+      output.dataset.status = "passed";
+      output.textContent = "PASS: WASM KDF, Worker, CryptoKey cloning and AES-GCM round trip";
+    } catch (error) {
+      output.dataset.status = "failed";
+      output.textContent = error instanceof Error ? error.message : "Unknown browser integration failure";
+    } finally {
+      client.close();
+    }
+  </script>
+</body>
+</html>
