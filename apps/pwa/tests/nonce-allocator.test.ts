@@ -37,6 +37,7 @@ describe("durable IndexedDB nonce namespace prototype", () => {
     ]);
     expect(new Set(values.map(value => Array.from(value).join(","))).size).toBe(4);
     expect(values.every(value => value.byteLength === 12)).toBe(true);
+    expect(values.every(value => Array.from(value.slice(0, 4)).join(",") === "1,2,3,4")).toBe(true);
     expect(values.map(value => Array.from(value.slice(4))).sort()).toEqual([
       Array.from(new Uint8Array(8)),
       [0,0,0,0,0,0,0,1],
