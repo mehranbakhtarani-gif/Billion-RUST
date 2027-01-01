@@ -20,6 +20,8 @@ use async_trait::async_trait;
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
 #[derive(Clone)]
 pub struct PgAccountingStore {
     pool: PgPool,
@@ -39,6 +41,15 @@ fn database<T>(value: Result<T, sqlx::Error>) -> Result<T, RepositoryError> {
 fn parse_uuid(value: &str, field: &str) -> Result<Uuid, RepositoryError> {
     Uuid::parse_str(value).map_err(|_| repository_error("invalid_identifier", format!("{field} must be a UUID")))
 }
+fn parse_i128_numeric(value: &str, field: &str) -> Result<i128, RepositoryError> {
+    value.parse::<i128>().map_err(|_| {
+        repository_error(
+            "invalid_money",
+            format!("{field} amount is outside the i128 range"),
+        )
+    })
+}
+
 fn date_from_key(value: i32) -> Result<JalaliDate, RepositoryError> {
     if value <= 0 { return Err(repository_error("invalid_date", "Jalali date key is not positive")); }
     JalaliDate::new((value / 10_000) as u16, ((value / 100) % 100) as u8, (value % 100) as u8)
@@ -162,8 +173,8 @@ async fn load_journal(
         let line_description: String = database(row.try_get("description"))?;
         let debit_text: String = database(row.try_get("debit_units"))?;
         let credit_text: String = database(row.try_get("credit_units"))?;
-        let debit = debit_text.parse::<i128>().map_err(|_| repository_error("invalid_money", "debit amount is outside i128 range"))?;
-        let credit = credit_text.parse::<i128>().map_err(|_| repository_error("invalid_money", "credit amount is outside i128 range"))?;
+        let debit = parse_i128_numeric(&debit_text, "debit")?;
+        let credit = parse_i128_numeric(&credit_text, "credit")?;
         let party_id: Option<String> = database(row.try_get("party_id"))?;
         let cost_center_id: Option<String> = database(row.try_get("cost_center_id"))?;
         let project_id: Option<String> = database(row.try_get("project_id"))?;
@@ -429,5 +440,29 @@ impl AccountingUnitOfWork for PgAccountingStore {
         let actor_id = parse_uuid(context.actor_id(), "actor_id")?;
         let tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
         Ok(Box::new(PgPostingTransaction { tx: Some(tx), tenant_id, actor_id }))
+    }
+}
+
+#[cfg(test)]
+mod numeric_boundary_tests {
+    use super::parse_i128_numeric;
+
+    #[test]
+    fn parses_signed_i128_boundaries_from_postgres_numeric_text() {
+        assert_eq!(
+            parse_i128_numeric("170141183460469231731687303715884105727", "amount").unwrap(),
+            i128::MAX
+        );
+        assert_eq!(
+            parse_i128_numeric("-170141183460469231731687303715884105728", "amount").unwrap(),
+            i128::MIN
+        );
+        assert_eq!(parse_i128_numeric("0", "amount").unwrap(), 0);
+    }
+
+    #[test]
+    fn rejects_postgres_numeric_values_outside_i128_range() {
+        assert!(parse_i128_numeric("170141183460469231731687303715884105728", "amount").is_err());
+        assert!(parse_i128_numeric("-170141183460469231731687303715884105729", "amount").is_err());
     }
 }
