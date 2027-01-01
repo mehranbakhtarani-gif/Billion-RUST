@@ -69,7 +69,8 @@ fn encrypted_journal_snapshot(
     })).unwrap();
 
     let cipher = Aes256Gcm::new_from_slice(&[7u8; 32]).unwrap();
-    let nonce = [9u8; 12];
+    let mut nonce = [0u8; 12];
+    nonce.copy_from_slice(&uuid::Uuid::parse_str(operation_id).unwrap().as_bytes()[..12]);
     let mut aad = Vec::new();
     aad.extend_from_slice(TENANT_ID.as_bytes());
     aad.push(0);
