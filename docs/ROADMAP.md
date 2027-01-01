@@ -4,17 +4,17 @@
 
 - آخرین بازبینی: 2027-01-01
 - آخرین اصلاح امنیتی: envelope کلید DEK پیش از اجرای KDF اعتبارسنجی می‌شود؛ تست تضمین می‌کند envelope خراب باعث اجرای KDF نمی‌شود. تست race خواندن IndexedDB نیز هم لغو تراکنش و هم invalidation نشست را به‌عنوان شکست امن می‌پذیرد.
-- آخرین اصلاح CI مرورگری: Vitest به تست‌های واحد محدود شد؛ تست Playwright به اجرای مستقل منتقل شد؛ فرمان dev برای Vite اضافه شد. Runner مرورگری روی ubuntu-24.04 pin شد، چون Playwright 1.51 روی ubuntu-latest فعلی (26.04) وابستگی Chromium را نصب نمی‌کرد. اجرای مجدد CI در انتظار است. prototype اولیه DEK envelope، ذخیره envelope در IndexedDB و orchestration enrollment/unlock نیز اضافه شده‌اند؛ CI جدید باید این تست‌ها را اعتبارسنجی کند.
+- آخرین اصلاح CI مرورگری: اجرای PWA شماره [53175123973](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175123973) موفق شد؛ شامل build ماژول KDF مرورگر، TypeScript check، تست‌های Vitest، تست‌های Playwright/Chromium و Vite build. اجرای Rust شماره [53175179111](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175179111) نیز موفق شد؛ شامل fmt، workspace tests، Clippy با warnings-as-errors و بررسی‌های PostgreSQL.
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- HEAD پیش از آخرین اصلاح manifest: `3beff39ffc9c2604c05fda3875a31dc3bf399ab7`؛ اصلاح metadata crate در commit `5a854a6a943ba15b9fff83d42704a373a12414e6` ثبت شده و CI آن در حال اجراست.
+- آخرین HEAD مستندشده شاخه کاری: `cdbed1fd102929d7e14a138e171833d5edb9086f`؛ وضعیت branch/PR باید پیش از هر تغییر بعدی دوباره fetch شود.
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
 
 ## وضعیت آخرین اعتبارسنجی CI
 
-- اجرای CI شماره [53107002356](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53107002356) روی commit کد `e3498783c347e5feeeb40ec8cef943e82c751a7b` با نتیجه success کامل شد؛ این نتیجه تست‌های tamper بسته‌بندی کلید را نیز پوشش می‌دهد. commitهای مستنداتی بعدی باید جداگانه با PR head تطبیق داده شوند.
+- اجرای PWA شماره [53175123973](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175123973) و اجرای Rust شماره [53175179111](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175179111) هر دو با نتیجه success کامل شدند. PWA شامل check، unit tests، Playwright/Chromium و build است؛ Rust شامل fmt، workspace tests، Clippy و تست‌های PostgreSQL است. اجرای PWA روی commit کد `49267d00dc1078e2044136cc2bb1ceafd20f5311` و اجرای Rust روی HEAD مستندشده `cdbed1fd102929d7e14a138e171833d5edb9086f` ثبت شده‌اند.
 
 
 - آخرین اجرای بررسی‌شده پیش از اصلاح Clippy، روی HEAD برابر با `7478bc3c2cda0f925076d2cd0c1e9c142e2bf990`، در [اجرای CI شماره 53106161981](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106161981) ناموفق شد.
@@ -502,4 +502,14 @@
 - [ ] اجرای PWA CI روی HEAD جدید و بررسی نتیجهٔ واقعی تست‌ها.
 - [ ] اتصال lifecycle به composition root واقعی برنامه، logout، tenant switch و تمام مسیرهای قفل؛ فعلاً این یک API زیرساختی است و UI/runtime bootstrap اضافه نشده است.
 - [ ] تکمیل recovery، rotation، passphrase policy، nonce lifecycle، تست مرورگری چندتب و بررسی امنیتی مستقل.
+- UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+## 29. هم‌ترازسازی مستندات PWA با وضعیت واقعی پیاده‌سازی
+
+- [x] اصلاح README پکیج PWA برای ثبت قابلیت‌های واقعی envelope، IndexedDB، session، tab coordinator و `WorkspaceKeyLifecycle`.
+- [x] شفاف‌سازی اینکه `apps/pwa` فعلاً زیرساخت مرورگری است، نه اپلیکیشن React کامل؛ composition root، ورود/خروج، انتخاب tenant و Service Worker هنوز وجود ندارند.
+- [x] ثبت قرارداد اتصال آینده: همهٔ مسیرهای lock/logout/tenant-switch باید از `WorkspaceKeyLifecycle.lock()` یا coordinator اجباری عبور کنند؛ envelope هنگام logout عادی حذف نمی‌شود.
+- [x] ثبت نتیجهٔ موفق PWA CI شماره 53175123973 و Rust CI شماره 53175179111.
+- [ ] ایجاد composition root واقعی و اتصال آن به bootstrap، logout، tenant switch و dispose منابع Worker/IndexedDB/BroadcastChannel.
+- [ ] افزودن تست‌های مرورگری واقعی برای lock هم‌زمان چندتب و جابه‌جایی workspace؛ تست فعلی browser CI اجرای Worker را پوشش می‌دهد، نه همهٔ سناریوهای key lifecycle.
 - UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
