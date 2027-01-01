@@ -479,3 +479,12 @@
 - [ ] تست raceهای ترکیبی lock/unlock/reactivate در مرورگر واقعی و اتصال به lifecycle برنامه.
 - [ ] تکمیل بررسی امنیتی؛ abort همکارانه جایگزین لغو اجباری WebCrypto یا تضمین zeroization نیست.
 - UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 27. اتصال خواندن IndexedDB به lease نشست از ابتدای عملیات — prototype
+- [x] انتقال دریافت ciphertext به داخل `WorkspaceKeySession.withKey()`؛ خواندن و رمزگشایی اکنون به همان generation و همان DEK متصل می‌مانند.
+- [x] بررسی AbortSignal پس از پایان درخواست IndexedDB و پیش از شروع WebCrypto؛ قفل یا تعویض کلید در حین read، عملیات را بی‌اعتبار می‌کند.
+- [x] افزودن تست race برای تعویض DEK در زمان خواندن و رد نتیجهٔ متعلق به نشست قبلی.
+- [ ] افزودن تست browser-level برای تب‌های واقعی، lock/unlock هم‌زمان و رفتار درخواست‌های IDB در حال اجرا.
+- [ ] بررسی کامل lifecycle و security review؛ عملیات I/O در حال اجرا ممکن است کامل شود، اما نتیجهٔ lease باطل‌شده پذیرفته نمی‌شود.
+- UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
