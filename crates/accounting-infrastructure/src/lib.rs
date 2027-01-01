@@ -1,3 +1,5 @@
+pub mod kms;
+pub use kms::{KmsBackedTenantPayloadDecryptor, TenantDataKeyUnwrapper, TenantKeyUnwrapError};
 //! PostgreSQL adapters for the application-owned accounting ports.
 //! All operations establish transaction-local tenant scope before touching tenant data.
 
