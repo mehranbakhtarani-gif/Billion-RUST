@@ -60,9 +60,37 @@ export class WorkspaceKeySession {
     }
   }
 
+  private readonly activeOperations = new Set<AbortController>();
+
+  /**
+   * Runs protected work under a revocable session lease.
+   * Lock aborts the supplied signal and invalidates the result. Operations
+   * must observe the signal and avoid committing side effects after abort.
+   */
+  async withKey<T>(
+    operation: (key: CryptoKey, signal: AbortSignal) => T | Promise<T>
+  ): Promise<T> {
+    const key = this.getKey();
+    const generation = this.generation;
+    const controller = new AbortController();
+    this.activeOperations.add(controller);
+    try {
+      const result = await operation(key, controller.signal);
+      if (controller.signal.aborted || generation !== this.generation ||
+          this.currentState !== "unlocked" || this.activeKey !== key) {
+        throw new Error("Workspace key operation was invalidated");
+      }
+      return result;
+    } finally {
+      this.activeOperations.delete(controller);
+    }
+  }
+
   lock(): void {
     this.generation += 1;
-    this.activeKey = undefined;
     this.currentState = "locked";
+    this.activeKey = undefined;
+    for (const controller of this.activeOperations) controller.abort();
+    this.activeOperations.clear();
   }
 }
