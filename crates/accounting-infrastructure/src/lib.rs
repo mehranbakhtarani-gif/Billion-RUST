@@ -623,7 +623,7 @@ impl SyncIngressRepository for PgAccountingStore {
             let expected_dependencies = serde_json::to_value(&operation.dependencies)
                 .map_err(|_| repository_error("invalid_dependencies", "dependencies could not be serialized"))?;
             let same_envelope =
-                stored_hash == operation.payload_hash
+                stored_hash.as_slice() == operation.payload_hash.as_slice()
                 && database(row.try_get::<String, _>("device_id"))? == operation.device_id
                 && database(row.try_get::<String, _>("actor_user_id"))? == operation.actor_id
                 && database(row.try_get::<String, _>("aggregate_type"))? == operation.aggregate_type
