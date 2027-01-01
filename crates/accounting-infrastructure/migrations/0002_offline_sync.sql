@@ -84,3 +84,11 @@ FOR EACH ROW EXECUTE FUNCTION reject_sync_history_mutation();
 CREATE TRIGGER sync_operation_results_immutable
 BEFORE UPDATE OR DELETE ON sync_operation_results
 FOR EACH ROW EXECUTE FUNCTION reject_sync_history_mutation();
+
+-- Pull cursors advance only over centrally accepted operations. An operation
+-- received for validation cannot be skipped by a device cursor before acceptance.
+CREATE SEQUENCE sync_accepted_sequence;
+ALTER TABLE sync_operations ADD COLUMN accepted_sequence BIGINT UNIQUE;
+CREATE INDEX sync_operations_accepted_pull_idx
+    ON sync_operations(tenant_id, accepted_sequence)
+    WHERE accepted_sequence IS NOT NULL;
