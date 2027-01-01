@@ -6,7 +6,7 @@ Billion-RUST is a clean implementation of a multi-user, multi-device company acc
 
 The central server owns the authoritative accounting ledger. Devices may capture and edit offline drafts, but only a successful server-side transaction can mark a journal Posted. The UI remains independently replaceable. Each capability is reviewed against legacy behavior, then implemented in the layer that owns its responsibility. Language and technology are selected based on correctness, operational constraints, maintainability and integration needs.
 
-See [Infrastructure and Persistence Decision](infrastructure-storage-options.md) for the selected direction and remaining operational decisions. The provider-neutral OIDC and tenant authorization proposal is documented in [Authentication and Tenant Authorization](authentication-and-tenant-authorization.md) and ADR-0006; no identity vendor has been selected.
+See [Infrastructure and Persistence Decision](infrastructure-storage-options.md) for the selected direction and remaining operational decisions. The runtime composition and deployment contract is documented in [Server Runtime](server-runtime.md). The provider-neutral OIDC and tenant authorization proposal is documented in [Authentication and Tenant Authorization](authentication-and-tenant-authorization.md) and ADR-0006; no identity vendor has been selected.
 
 ## Dependency direction
 
@@ -34,7 +34,8 @@ Domain
 | `crates/accounting-domain` | Accounting entities, value objects, invariants, validation and pure calculations | Started |
 | `crates/accounting-application` | Trial-balance, financial-statement and GL party-attribution queries; journal-posting command; async repository, authorization and transaction ports; presentation-neutral DTOs | Initial read and posting slices implemented |
 | `crates/accounting-infrastructure` | PostgreSQL repositories, SQL migrations, file storage and external adapters | PostgreSQL adapter, tenant permission adapter and provider-neutral OIDC JWT/JWKS verifier implemented |
-| `crates/accounting-api` | Axum HTTP adapter, provider-neutral authentication contract, tenant authorization, request validation and serialization | Initial protected trial-balance read endpoint implemented; runtime dependency is Application only; concrete OIDC verifier and runtime bootstrap remain open |
+| `crates/accounting-api` | Axum HTTP adapter, provider-neutral authentication contract, tenant authorization, request validation and serialization | Protected trial-balance read endpoint implemented; runtime dependency is Application only |
+| `crates/accounting-server` | Composition root: wire API, Application, PostgreSQL and identity adapters; runtime configuration, health checks and graceful shutdown | Initial runtime bootstrap implemented; deployment provider configuration, TLS gateway and browser session remain open |
 | `apps/accounting-ui` | Replaceable UI implementation consuming application/API contracts; IndexedDB draft cache/outbox | Not started |
 | `ui-spec/` | Versioned tool-neutral screen, component, field, action and design-token contract | Not started |
 
