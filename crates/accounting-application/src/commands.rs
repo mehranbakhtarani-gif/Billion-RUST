@@ -42,6 +42,10 @@ where
 
         let mut tx = self.unit_of_work.begin_transaction(context).await?;
         let outcome = async {
+            // Authorize again under the transaction's tenant scope so a revoked
+            // membership/permission cannot race the posting commit.
+            tx.authorize_posting(context.actor_id(), journal_id).await
+                .map_err(ApplicationError::Authorization)?;
             let mut journal = tx.load_journal_for_update(journal_id).await?
                 .ok_or_else(|| ApplicationError::JournalNotFound { journal_id: journal_id.to_owned() })?;
             if journal.status == JournalStatus::Posted {
@@ -106,6 +110,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl JournalPostingTransaction for MemoryTransaction {
+        async fn authorize_posting(&mut self, _actor_id: &str, _journal_id: &str) -> Result<(), crate::ports::AuthorizationError> { Ok(()) }
         async fn load_journal_for_update(&mut self, id: &str) -> Result<Option<JournalEntry>, RepositoryError> {
             Ok((self.journal.id == id).then(|| self.journal.clone()))
         }
