@@ -1,6 +1,6 @@
 # ADR-0006: Provider-Neutral OIDC Authentication and Tenant Authorization
 
-- Status: Proposed
+- Status: Accepted as provider-neutral boundary; concrete OIDC provider and verifier deferred
 - Date: 2027-01-01
 - Scope: identity boundary, tenant membership, permission evaluation and browser/API security
 
@@ -52,7 +52,7 @@ The initial role table is intentionally generic. Role names and default role tem
 
 ## Consequences and open decisions
 
-This proposal does not select an OIDC vendor, hosting provider, MFA policy, session lifetime, account recovery process or invitation delivery provider. Those decisions require operational and cost requirements. The API authentication adapter and tenant authorization adapter must be tested separately from Domain. The Application transaction port now includes an in-transaction posting authorization check; the Infrastructure implementation must enforce it using authoritative membership and permission rows.
+This proposal does not select an OIDC vendor, hosting provider, MFA policy, session lifetime, account recovery process or invitation delivery provider. Those decisions require operational and cost requirements. The API authentication adapter and tenant authorization adapter must be tested separately from Domain. The Application transaction port includes an in-transaction posting authorization check; Infrastructure enforces it using authoritative membership and permission rows. The API now exposes a provider-neutral bearer-verifier contract and a PostgreSQL-backed tenant membership/permission adapter. This does not constitute a production OIDC implementation: issuer metadata/JWKS validation, provider configuration, key rotation, token audience policy, browser BFF sessions and deployment secrets remain open.
 
 ## Acceptance tests before implementation
 
