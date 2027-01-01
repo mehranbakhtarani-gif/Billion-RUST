@@ -101,6 +101,64 @@ impl OfflineGrantRepository for PgOfflineGrantRepository {
             data_scope,
         }))
     }
+
+    async fn record_issued(
+        &self,
+        context: &AuthenticatedContext,
+        device_id: &str,
+        grant_id: &str,
+        expires_at_unix: u64,
+    ) -> Result<(), RepositoryError> {
+        let tenant = Uuid::parse_str(context.tenant_id())
+            .map_err(|_| RepositoryError::new("invalid_identifier", "tenant identifier is invalid"))?;
+        let actor = Uuid::parse_str(context.actor_id())
+            .map_err(|_| RepositoryError::new("invalid_identifier", "actor identifier is invalid"))?;
+        let device = Uuid::parse_str(device_id)
+            .map_err(|_| RepositoryError::new("invalid_identifier", "device identifier is invalid"))?;
+        let grant = Uuid::parse_str(grant_id)
+            .map_err(|_| RepositoryError::new("invalid_identifier", "grant identifier is invalid"))?;
+        let expires_at = i64::try_from(expires_at_unix)
+            .map_err(|_| RepositoryError::new("invalid_server_time", "grant expiry is out of range"))?;
+
+        let mut tx = self.pool.begin().await
+            .map_err(|_| RepositoryError::new("database_unavailable", "could not begin grant audit transaction"))?;
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(tenant.to_string())
+            .execute(&mut *tx).await
+            .map_err(|_| RepositoryError::new("database_unavailable", "could not establish tenant scope"))?;
+        let authorized: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1
+                FROM tenants t
+                JOIN tenant_memberships m ON m.tenant_id=t.id
+                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                JOIN tenant_devices d ON d.tenant_id=m.tenant_id AND d.actor_user_id=m.user_id
+                WHERE t.id=$1 AND t.status='active'
+                  AND m.user_id=$2 AND m.status='active'
+                  AND rp.permission_key='offline.grant.issue'
+                  AND d.device_id=$3 AND d.revoked_at IS NULL
+            )"
+        ).bind(tenant).bind(actor).bind(device).fetch_one(&mut *tx).await
+            .map_err(|_| RepositoryError::new("database_unavailable", "could not re-check offline grant authorization"))?;
+        if !authorized {
+            return Err(RepositoryError::new("forbidden", "offline grant permission or device enrollment was revoked"));
+        }
+        sqlx::query(
+            "INSERT INTO audit_events
+             (tenant_id,id,actor_user_id,action_key,aggregate_type,aggregate_id,correlation_id,metadata)
+             VALUES ($1,$2,$3,'offline.grant.issued','offline_grant',$4,$5,$6)"
+        ).bind(tenant).bind(Uuid::new_v4()).bind(actor).bind(device).bind(grant)
+         .bind(serde_json::json!({
+             "grant_id": grant_id,
+             "device_id": device_id,
+             "expires_at_unix": expires_at
+         }))
+         .execute(&mut *tx).await
+         .map_err(|_| RepositoryError::new("database_unavailable", "could not audit offline grant issuance"))?;
+        tx.commit().await
+            .map_err(|_| RepositoryError::new("database_unavailable", "offline grant audit transaction failed"))?;
+        Ok(())
+    }
 }
 
 pub struct Ed25519OfflineGrantSignerAdapter {
