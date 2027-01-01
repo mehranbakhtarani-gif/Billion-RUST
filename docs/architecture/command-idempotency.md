@@ -13,20 +13,20 @@ Idempotency is an Application command contract backed by Infrastructure persiste
 - Never accept tenant or actor scope from the request body; derive both from verified `AuthenticatedContext`.
 - The operation key is a stable versioned identifier, initially `journal.post.v1`.
 - Reject blank keys and keys longer than the API contract's fixed maximum (recommended 128 UTF-8 bytes).
-- Compute a SHA-256 request fingerprint from a canonical, versioned representation of all semantically relevant command inputs. For posting v1 this includes the operation version and journal UUID. Do not hash arbitrary JSON serialization whose property order or formatting may vary.
+- Implemented for `journal.post.v1`: SHA-256 over the versioned operation key and a length-prefixed journal identifier. The application does not hash arbitrary JSON serialization whose property order or formatting may vary.
 
 ## Transaction protocol
 
 Within the same tenant-scoped PostgreSQL transaction:
 
-1. Insert the idempotency row with `request_hash` and `ON CONFLICT DO NOTHING`.
+1. Implemented: insert the idempotency row with a 32-byte `request_hash` and `ON CONFLICT DO NOTHING`.
 2. If inserted, this transaction owns execution and continues with in-transaction authorization, row locks, Domain validation, posting, audit insertion, and response persistence.
 3. If not inserted, read the existing row under `FOR UPDATE`.
 4. Compare request fingerprints using constant-time comparison where practical:
    - Different fingerprint: return an idempotency-key-reuse conflict. Do not execute the command.
    - Same fingerprint and completed response: return the stored original response without repeating accounting or audit writes.
    - Same fingerprint but incomplete record: treat as an in-progress/conflicted command; never take it over or execute a second posting.
-5. On success, persist the complete stable response payload and status in the idempotency row, set `completed_at`, then commit once.
+5. Implemented: persist the serialized stable `JournalPostingResultDto` and status `200` in the idempotency row, set `completed_at`, then commit once.
 6. On any failure, roll back the entire transaction, including the newly inserted idempotency row. A later retry may safely attempt the command again.
 
 PostgreSQL's unique-key conflict handling serializes concurrent requests for the same scope. A concurrent insert waits for the first transaction; after it commits, the second request reads and replays the completed result. If the first transaction rolls back, the waiting request can acquire the key and execute.
