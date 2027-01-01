@@ -163,11 +163,14 @@ export class IndexedDbLocalStore {
     session: WorkspaceKeySession,
     context: RecordContext
   ): Promise<Uint8Array | undefined> {
-    const envelope = await this.read(context.recordId);
-    if (!envelope) return undefined;
-    return session.withKey((key) =>
-      decryptRecord(key, context, envelope, this.cryptoProvider)
-    );
+    return session.withKey(async (key, signal) => {
+      const envelope = await this.read(context.recordId);
+      if (signal.aborted) {
+        throw new DOMException("Operation aborted", "AbortError");
+      }
+      if (!envelope) return undefined;
+      return decryptRecord(key, context, envelope, this.cryptoProvider);
+    });
   }
 
   async readAll(): Promise<readonly StoredRecord[]> {
