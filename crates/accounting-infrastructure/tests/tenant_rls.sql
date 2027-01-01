@@ -176,8 +176,11 @@ INSERT INTO tenant_roles (tenant_id, id, role_key, display_name)
 VALUES ('00000000-0000-0000-0000-0000000000a1',
         '00000000-0000-0000-0000-0000000000d7', 'ci-posting', 'CI posting role');
 INSERT INTO tenant_role_permissions (tenant_id, role_id, permission_key)
-VALUES ('00000000-0000-0000-0000-0000000000a1',
-        '00000000-0000-0000-0000-0000000000d7', 'journal.post');
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000d7', 'journal.post'),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000d7', 'ledger.trial_balance.read');
 INSERT INTO tenant_memberships (tenant_id, user_id, role_id, status, joined_at)
 VALUES ('00000000-0000-0000-0000-0000000000a1',
         '00000000-0000-0000-0000-0000000000d4',
