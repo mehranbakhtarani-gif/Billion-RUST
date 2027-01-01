@@ -10,6 +10,12 @@
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
 
+## وضعیت آخرین اعتبارسنجی CI
+
+- آخرین اجرای بررسی‌شده پیش از اصلاح Clippy، روی HEAD برابر با `7478bc3c2cda0f925076d2cd0c1e9c142e2bf990`، در [اجرای CI شماره 53106161981](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106161981) ناموفق شد.
+- `cargo fmt --all` و `cargo test --workspace --all-targets` موفق شدند؛ Clippy به‌دلیل lint مربوط به `manual_range_contains` در اعتبارسنجی نسخه schema محلی شکست خورد و مراحل PostgreSQL اجرا نشدند.
+- عبارت مقایسه بازه در `crates/accounting-local-store/src/lib.rs` در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شد. نتیجه CI روی HEAD جدید هنوز باید بررسی شود؛ این اصلاح تا تأیید اجرای جدید، موفقیت CI محسوب نمی‌شود.
+
 ## راهنمای وضعیت
 
 - `[x]` انجام شده و شواهد آن در کد/تست/سند موجود است.
