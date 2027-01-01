@@ -18,16 +18,23 @@ export {
 
 export {
   createWrappedDek,
+  createWrappedDekV2,
+  createKeyGenerationDescriptor,
   unwrapDek,
   rewrapWrappedDek,
   validateWrappedDekEnvelope,
+  validateKeyGenerationDescriptor,
   type CreatedDekEnvelope,
   type KeyEnvelopeContext,
-  type WrappedDekEnvelope
+  type KeyGenerationDescriptor,
+  type WrappedDekEnvelope,
+  type WrappedDekEnvelopeV1,
+  type WrappedDekEnvelopeV2
 } from "./key-envelope.js";
 
 export {
   createWorkspaceKey,
+  createWorkspaceKeyV2,
   unlockWorkspaceKey,
   rewrapWorkspaceKey,
   type CreatedWorkspaceKey,
