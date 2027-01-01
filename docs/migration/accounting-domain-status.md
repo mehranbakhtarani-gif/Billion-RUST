@@ -103,3 +103,11 @@ Last updated: 2027-01-01
 - Server revalidates global constraints and current permissions. Offline work cannot observe remote revocation or period closure until reconnect; conflicting local records are preserved, never silently discarded.
 - Device-bound, tenant-scoped, permission-scoped and time-bounded offline authorization grants, device enrollment, local encryption/key recovery, sync endpoints and crash/multi-device tests remain unimplemented.
 - Detailed protocol and acceptance criteria: [offline-first accounting and synchronization](../architecture/offline-first-accounting-and-sync.md).
+
+
+## Hesab2 feature parity baseline
+
+- Added [Hesab2 Feature-Parity Inventory](./hesab2-feature-parity-matrix.md) after reviewing the source repository tree, workspace navigation, domain record types, accounting/service modules, storage/auth/sync modules, tests and the source roadmap.
+- The inventory records the full capability families, source evidence, cross-cutting compatibility requirements and migration gates. It explicitly treats the inventory as a baseline, not as completed behavioral extraction.
+- No source capability is approved for deletion, simplification or behavioral change. Each detailed feature slice must preserve legacy behavior unless the owner explicitly approves a documented difference.
+- Offline storage, encrypted vault/backup, outbox/inbox synchronization, conflict resolution, peer-to-peer/local-folder modes and the three-device mesh are listed as required capabilities, not optional future simplifications.
