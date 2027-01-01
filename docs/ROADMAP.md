@@ -621,3 +621,17 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [ ] در صورت شکست تست، بررسی لاگ و اصلاح با SHA تازه؛ هیچ نتیجه‌ای پیش از CI موفق اعلام نشود.
 
 این تست رفتار رقابت را در Chromium و با runtime واقعی بررسی می‌کند؛ به‌تنهایی جایگزین آزمون چندمرورگری، tab suspend/crash، quota exhaustion یا بازبینی مستقل رمزنگاری نیست. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 38. طراحی چرخه عمر nonce برای AES-GCM در PWA — سند پیشنهادی
+
+- [x] بازبینی مسیر فعلی nonce در `apps/pwa/src/crypto.ts` و `apps/pwa/src/key-envelope.ts`.
+- [x] ثبت ریسک استفاده از nonce تصادفی ۹۶ بیتی بدون allocator پایدار و کنترل تعداد استفاده به‌ازای هر DEK.
+- [x] ثبت طرح پیشنهادی nonce با prefix تصادفی ۳۲ بیتی و شمارندهٔ یکنواخت ۶۴ بیتی، تخصیص اتمیک در IndexedDB و سیاست fail-closed برای rollback/restore.
+- [x] تفکیک قواعد nonce مربوط به رمزنگاری رکوردها و wrapping کلید.
+- [ ] بازبینی مستقل رمزنگاری و تصویب پارامترها، بودجهٔ استفاده و قالب metadata.
+- [ ] نسخه‌بندی schema و پیاده‌سازی allocator پایدار nonce در IndexedDB.
+- [ ] افزودن تست چندتب، crash/reopen، transaction abort، counter exhaustion و restore/rollback.
+- [ ] مهاجرت امن رکوردهای prototype بدون استفادهٔ مجدد از DEK با nonce state نامعلوم.
+
+سند معماری: [adr-pwa-aes-gcm-nonce-lifecycle.md](architecture/adr-pwa-aes-gcm-nonce-lifecycle.md). این مرحله فعلاً طراحی است؛ تولید nonce در کد همچنان تصادفی و prototype-only است و تا تکمیل allocator و بازبینی مستقل نباید production-safe تلقی شود. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
