@@ -74,3 +74,18 @@ The native SQLite adapter already has a version-1 passcode wrapping format using
 - No persistent CryptoKey, passphrase wrapping, recovery or rotation behavior is implemented by this ADR.
 - The current native wrapping envelope v1 remains unchanged.
 - The ADR remains Proposed until the KDF choice, recovery model and security review are complete.
+
+
+## Prototype evaluation — 2027-01-01
+
+A narrow implementation now exists at `crates/accounting-kdf`:
+
+- It isolates RustCrypto Argon2 0.5.3 from the SQLite/SQLx local-store crate and uses only caller-supplied password bytes and a 16-byte salt.
+- The initial parameter set (19 MiB, two iterations, one lane, 32-byte output) mirrors the existing native helper solely to make parity measurable. It is not a production recommendation or accepted passphrase policy.
+- A fixed known-answer test was cross-checked against the reference libargon2 implementation. A WASM-only `wasm-bindgen` bridge returns derived bytes; WebCrypto remains responsible for salt generation, AES-GCM, DEK wrapping and CryptoKey import.
+- The KDF crate does not depend on `getrandom`; this avoids adding a browser RNG backend to the shared KDF. The browser supplies salt from `crypto.getRandomValues`.
+- CI now includes a compile check for `wasm32-unknown-unknown`. This check has not yet been observed passing for the prototype commit.
+
+Alternative reviewed: `hash-wasm` 4.13.0 is a current browser/Node package with Argon2id v1.3, a reported 11 KiB gzipped Argon2 module, no runtime dependencies, TypeScript declarations, Web Worker support and published tests. Its project describes a transparent build process, but the reviewed material does not establish an independent security audit. It remains a serious comparison candidate rather than an approved dependency. The RustCrypto crate offers source-level reuse with the native adapter and a no_std-capable pure-Rust implementation, but still requires WASM build, mobile performance and memory-hygiene validation.
+
+The prototype keeps the ADR Proposed. It does not implement passphrase normalization, enrollment policy, key persistence, lock/unlock, recovery, rotation, envelope format or production nonce management. JavaScript-visible WASM output must be imported into WebCrypto and cleared best-effort; neither WASM nor JavaScript can promise complete zeroization of all runtime copies.
