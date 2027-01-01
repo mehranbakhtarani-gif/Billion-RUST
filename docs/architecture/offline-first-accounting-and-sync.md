@@ -149,13 +149,15 @@ Implemented in the target branch:
 - A SQLite local-store adapter with atomic aggregate-revision + outbox commits, idempotent same-operation replay, monotonic revision checks, append-only revision rows, transactional pull-page application, and durable cursor advancement.
 - AES-256-GCM payload encryption with tenant/device/operation binding; no insecure fallback algorithm.
 - Argon2id-derived per-device key-encryption keys wrap the tenant workspace DEK; wrapped-key envelopes bind tenant and device and verify a SHA-256 key fingerprint.
-- Server-signed offline authorization verification using Ed25519, exact tenant/actor/device binding, permission/command/data-scope claims, and validity-window checks.
-- PostgreSQL schema for enrolled devices, append-only sync operations, immutable operation outcomes, tenant RLS, and runtime-role least-privilege grants.
+- Server-signed offline authorization issuance and verification primitives using Ed25519, bounded grant lifetime, exact tenant/actor/device binding, permission/command/data-scope claims, and validity-window checks.
+- Ed25519 device identity, canonical operation signatures, encrypted private-key sealing, and server-side proof-of-possession enrollment/revocation endpoints.
+- Authenticated sync push/pull API and PostgreSQL repository: signed device envelopes are idempotently ingested into a pending-validation inbox; accepted-only pull uses a separate acceptance-order cursor.
+- PostgreSQL schema for enrolled devices, one-time enrollment challenges, append-only sync operations, immutable operation outcomes, tenant RLS, and runtime-role least-privilege grants.
 
 Still required before these three layers can be declared complete:
-- Platform secure-keystore integration for device signing secrets; key lifecycle still needs passcode/biometric UX, recovery-key escrow/export, rotation/revocation and encrypted backup/restore.
-- Device enrollment/revocation endpoints, device proof-of-possession signatures, and server-side device authorization.
-- Authenticated HTTP push/pull endpoints and PostgreSQL repository implementation, including idempotent duplicate handling, payload-hash mismatch rejection, dependency ordering, server cursors, retry/backoff, and audit.
+- Platform secure-keystore integration and key lifecycle still need passcode/biometric UX, recovery-key escrow/export, tenant key delivery/rotation/revocation and encrypted backup/restore.
+- Server-side decryption and Domain/Application validation worker that converts pending inbox operations into accepted/conflict/rejected outcomes and assigns accepted_sequence. Until that worker runs, pushes remain pending_validation and are never reported as posted/accepted.
+- Server-side audit for device enrollment/revocation and sync acceptance, dependency scheduling, retry/backoff policy, device last-seen updates, and production offline-grant issuance endpoint.
 - Server-side decryption/validation boundary for synchronized business commands. Local-at-rest ciphertext must be decrypted only through an approved tenant-key provider; the server must then re-run Application/Domain invariants before central acceptance. Opaque encrypted payloads must never be blindly treated as posted accounting entries.
 - Entity-specific conflict resolution, peer-to-peer handshake hardening, TURN/STUN/network policy, local folder backup encryption, browser IndexedDB adapter and recovery, multi-device mesh/relay acceptance tests, and offline grant issuance/renewal.
 - Full crash-recovery, prolonged-offline, device-loss, authorization-expiry, replay/tamper, cross-tenant isolation, and multi-device concurrency test coverage.
