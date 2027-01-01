@@ -529,3 +529,13 @@
 - [ ] افزودن تست مرورگر واقعی برای دو تب مجزا و قفل workspace در تب دیگر؛ تست فعلی composition از کانال fake استفاده می‌کند.
 - [ ] تکمیل passphrase policy، recovery، rotation، nonce lifecycle، backup/restore، metadata/index encryption و بررسی امنیتی مستقل.
 - UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 31. تست مرورگری واقعی هماهنگی قفل workspace بین دو تب — prototype
+
+- [x] افزودن صفحهٔ harness مرورگری که در هر tab یک نشست مستقل و یک BroadcastChannel واقعی می‌سازد.
+- [x] افزودن Playwright test با دو page مستقل در یک BrowserContext؛ قفل از تب اول باید نشست تب دوم را نیز locked کند.
+- [ ] اجرای PWA CI شامل TypeScript check، unit tests، تست Chromium و build روی commit این مرحله.
+- [ ] پوشش lock/unlock race، tab suspend/crash و اتصال مسیرهای logout و tenant switch در اپلیکیشن میزبان.
+- [ ] تکمیل security review؛ BroadcastChannel ابزار هماهنگی same-origin است، نه مرز احراز هویت یا تضمین تحویل پیام.
+- UI محصول تغییری ندارد؛ harness صرفاً ابزار تست است و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
