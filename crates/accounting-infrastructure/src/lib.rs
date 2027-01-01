@@ -681,14 +681,15 @@ impl SyncIngressRepository for PgAccountingStore {
             "INSERT INTO sync_operations
              (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
               aggregate_revision, device_sequence, schema_version, created_at_device,
-              payload_hash, encrypted_payload, dependencies)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10 / 1000.0),$11,$12,$13)
+              payload_hash, encrypted_payload, device_signature, dependencies)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10 / 1000.0),$11,$12,$13,$14)
              RETURNING server_sequence"
         ).bind(tenant).bind(operation_id).bind(device).bind(actor)
          .bind(&operation.aggregate_type).bind(&operation.aggregate_id)
          .bind(operation.aggregate_revision as i64).bind(operation.device_sequence as i64)
          .bind(operation.schema_version as i32).bind(operation.created_at_unix_ms as f64)
-         .bind(operation.payload_hash.as_slice()).bind(&operation.encrypted_payload).bind(dependencies)
+         .bind(operation.payload_hash.as_slice()).bind(&operation.encrypted_payload)
+         .bind(&operation.device_signature).bind(dependencies)
          .fetch_one(&mut *tx).await)?;
         database(sqlx::query(
             "INSERT INTO sync_operation_results
