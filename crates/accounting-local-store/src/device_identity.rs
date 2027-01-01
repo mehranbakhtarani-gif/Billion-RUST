@@ -2,7 +2,7 @@
 use ed25519_dalek::{Signer, SigningKey, Signature, VerifyingKey};
 use rand_core::{OsRng, RngCore};
 
-use accounting_application::offline::LocalOperationEnvelope;
+use accounting_application::offline::{DeviceEnrollmentRequest, LocalOperationEnvelope};
 use crate::cipher::LocalPayloadCipher;
 
 const DEVICE_KEY_ENVELOPE_ID: &str = "device-signing-key-v1";
@@ -31,6 +31,20 @@ impl DeviceSigningIdentity {
     }
 
     pub fn public_key_bytes(&self) -> [u8; 32] { self.signing_key.verifying_key().to_bytes() }
+
+    pub fn sign_enrollment_request(
+        &self,
+        request: &mut DeviceEnrollmentRequest,
+        tenant_id: &str,
+        actor_id: &str,
+        nonce: &[u8],
+    ) -> Result<(), DeviceIdentityError> {
+        let bytes = request.signing_bytes(tenant_id, actor_id, nonce)
+            .map_err(|_| DeviceIdentityError::SerializationFailed)?;
+        request.signing_public_key = self.public_key_bytes().to_vec();
+        request.proof_signature = self.signing_key.sign(&bytes).to_bytes().to_vec();
+        Ok(())
+    }
 
     pub fn sign_operation(&self, operation: &mut LocalOperationEnvelope) -> Result<(), DeviceIdentityError> {
         let bytes = operation.signing_bytes().map_err(|_| DeviceIdentityError::SerializationFailed)?;
