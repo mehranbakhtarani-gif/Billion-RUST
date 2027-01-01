@@ -14,7 +14,7 @@ Adopt a local-first, append-oriented architecture with one local accounting stor
 
 - Rust Domain remains the single implementation of accounting invariants and calculations. It must be reusable by the server and local client without depending on networking, UI or a particular database.
 - Application use cases are transport-independent. Local commands execute against the local repository and local transaction boundary; synchronization commands communicate with the central service through explicit ports.
-- Each device has a durable local database. SQLite is the preferred candidate for desktop/mobile-capable clients because it provides transactional writes, constraints, backup/restore and predictable persistence. A browser-only IndexedDB adapter may be used where necessary, but must not be the only durability option for high-value accounting data unless persistence guarantees and recovery behavior are proven.
+- Each device has a durable local store implemented for the product's confirmed PWA target. IndexedDB is the primary browser database, with transactional revision + outbox writes; WebCrypto protects sensitive records and metadata. Browser quota, eviction, private-browsing restrictions and user-cleared storage must be handled explicitly and validated on supported browsers. The current SQLite adapter is not the PWA store and must not be wired into browser runtime.
 - The central PostgreSQL service stores synchronized records, enforces tenant authorization, assigns centrally authoritative metadata and provides cross-device reconciliation.
 - The UI is replaceable and is not the owner of local persistence, sync protocol or accounting rules.
 - No online call is required to complete an allowed local workflow. Network-dependent actions must be clearly identified and deferred rather than blocking unrelated offline work.
@@ -95,9 +95,9 @@ A device may cache only the data needed for the user's authorized offline scope.
 
 - Rust remains appropriate for Domain invariants, sync envelope validation, deterministic reconciliation and local/server Application use cases.
 - PostgreSQL remains appropriate for the central multi-user ledger and cross-device constraints.
-- SQLite is the preferred local durable store candidate; SQLx can support SQLite and PostgreSQL adapters, but migrations, locking, encryption and platform packaging must be validated independently.
-- IndexedDB is a useful browser cache/outbox adapter, but browser quota/eviction and user-cleared storage make it weaker as the sole durable accounting database.
-- A desktop client (for example Tauri + replaceable web UI + Rust core + SQLite) is recommended for the strongest offline durability. A browser PWA can remain an additional client, not the only supported offline client, until its persistence and recovery properties pass acceptance tests.
+- IndexedDB + WebCrypto is the accepted PWA storage direction; it is the primary local accounting store, not merely a cache/outbox adapter. Its durability limits must be mitigated through persistent-storage requests, quota/eviction handling, encrypted backup/restore and explicit recovery UX, then validated on the supported browser matrix.
+- The existing SQLite/SQLx local-store crate is not the PWA runtime adapter. It may remain useful for tests or a future separately approved native client, but native desktop/mobile binaries are not current product targets.
+- The installable PWA must cache its versioned application shell through a service worker and launch offline after initial installation; sensitive accounting records remain in the encrypted IndexedDB store, not the Cache API.
 
 ## Required acceptance tests
 
@@ -115,7 +115,7 @@ A device may cache only the data needed for the user's authorized offline scope.
 ## Delivery sequence
 
 1. Define offline authorization capability and device enrollment contracts.
-2. Introduce a local persistence port and SQLite adapter with transactional outbox.
+2. Introduce a local persistence port and PWA IndexedDB adapter with encrypted transactional outbox.
 3. Move local journal create/edit/commit use cases to work without HTTP.
 4. Add sync envelope, push/pull cursor, idempotency and reconciliation contracts.
 5. Implement server sync endpoints and PostgreSQL acceptance/reconciliation transactions.
@@ -126,7 +126,7 @@ A device may cache only the data needed for the user's authorized offline scope.
 
 The source review identifies the following existing behaviors that remain in scope and must not be silently removed:
 
-- Durable browser vault with key/value records, automatic snapshots, recovery of missing IndexedDB keys from the local-storage mirror, storage-health/quota visibility, and persistent-storage capability checks.
+- Durable browser vault with encrypted IndexedDB records, automatic authenticated snapshots, storage-health/quota visibility, persistent-storage capability checks and explicit recovery. Legacy localStorage mirror behavior is a parity reference only; do not reproduce plaintext key/data mirrors in the new PWA.
 - A separate synchronization database with materialized records, immutable operation history, outbox, metadata, device identity, peer registry, and pairing challenges.
 - Device-to-device synchronization over WebRTC DataChannel with manual QR/copy-paste offer/answer exchange, chunked transfer, duplicate detection, acknowledgements, and resumable user-visible status.
 - Local-folder export/import, automatic backup scheduling, backup history, and backup restore without overwriting newer local revisions.
@@ -140,7 +140,7 @@ Security and correctness changes required during reimplementation:
 - The legacy vault has a non-AES fallback construction. It is not reused. The new local payload cipher uses AES-256-GCM with authenticated tenant/device/operation associated data and fails closed if a secure key is unavailable.
 - Generic HLC field-level last-write-wins must never apply to journal entries, posted accounting records, account charts, fiscal periods, tax rules, permissions, stock quantities, or any aggregate whose invariants require domain-aware resolution. Preserve competing revisions and route them to an explicit conflict workflow.
 - Legacy local-folder JSON backups are not accepted as the production security format. New backups must be authenticated and encrypted, versioned, integrity checked, and restored into an isolated staging transaction before activation.
-- The legacy local-storage mirror and IndexedDB recovery behavior is retained as a browser-adapter capability, not as the source of truth for the durable SQLite client.
+- Legacy localStorage mirror and IndexedDB recovery behavior must be reviewed and reimplemented safely for the PWA; localStorage must not become a plaintext fallback or a second unprotected source of truth.
 
 ## Offline grant issuance endpoint
 
@@ -177,7 +177,7 @@ Still required before these three layers can be declared complete:
 - A separately deployed and supervised validation worker executable and deployment, lease renewal, dead-letter handling, operational metrics and alerts. The tenant scheduler and reusable worker loop now exist, and durable bounded exponential retry scheduling is implemented, but no KMS-backed worker process is yet wired into the running deployment.
 - The current PostgreSQL acceptance adapter deliberately accepts only the first aggregate revision. Subsequent revisions return conflict until an explicit, audited draft-revision update protocol and full revision history are implemented. Dependency cycles and missing-dependency expiry also need handling.
 - Offline-grant renewal/revocation, trusted anti-clock-rollback time, device key recovery and platform secure-keystore integration. Initial issuance endpoint and server-side audit are implemented; production signing-key custody/rotation still require deployment work.
-- Encrypted backup/restore, browser IndexedDB adapter, P2P/WebRTC, local-folder, Supabase/cloud adapters, three-device mesh/relay, peer ACKs and their full multi-device acceptance tests.
+- Encrypted backup/restore, production browser IndexedDB + WebCrypto adapter, PWA service-worker offline shell, P2P/WebRTC, local-folder export/import, Supabase/cloud adapters, three-device mesh/relay, peer ACKs and their full multi-device acceptance tests.
 - Full crash-recovery, prolonged-offline, device-loss, authorization-expiry, replay/tamper, cross-tenant isolation, key-rotation and multi-device concurrency test coverage.
 
 The first implementation slice is a foundation, not a declaration that all offline and sync behavior is production-complete. Existing Hesab2 capabilities remain in the parity inventory until each has source-backed behavioral tests and a corresponding target implementation.
