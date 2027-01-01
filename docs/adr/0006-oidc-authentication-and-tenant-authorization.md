@@ -1,6 +1,6 @@
 # ADR-0006: Provider-Neutral OIDC Authentication and Tenant Authorization
 
-- Status: Proposed; provider-neutral API boundary partially implemented, concrete OIDC provider and verifier deferred
+- Status: Accepted for the provider-neutral trust boundary; generic JWT/JWKS verifier implemented; provider selection and production bootstrap deferred
 - Date: 2027-01-01
 - Scope: identity boundary, tenant membership, permission evaluation and browser/API security
 
@@ -52,9 +52,9 @@ The initial role table is intentionally generic. Role names and default role tem
 
 ## Consequences and open decisions
 
-This proposal does not select an OIDC vendor, hosting provider, MFA policy, session lifetime, account recovery process or invitation delivery provider. Those decisions require operational and cost requirements. The API authentication adapter and tenant authorization adapter must be tested separately from Domain. The Application transaction port includes an in-transaction posting authorization check; Infrastructure enforces it using authoritative membership and permission rows. The API now exposes a provider-neutral bearer-verifier contract and a PostgreSQL-backed tenant membership/permission adapter. This does not constitute a production OIDC implementation: issuer metadata/JWKS validation, provider configuration, key rotation, token audience policy, browser BFF sessions and deployment secrets remain open.
+This proposal does not select an OIDC vendor, hosting provider, MFA policy, session lifetime, account recovery process or invitation delivery provider. Those decisions require operational and cost requirements. The API authentication adapter and tenant authorization adapter must be tested separately from Domain. The Application transaction port includes an in-transaction posting authorization check; Infrastructure enforces it using authoritative membership and permission rows. Application owns a provider-neutral `BearerIdentityVerifier` port and Infrastructure implements `OidcBearerVerifier`. The adapter performs OIDC discovery against an explicitly configured HTTPS discovery URL, requires exact issuer match, accepts only asymmetric RSA/PSS/ECDSA signing algorithms, verifies `exp`, `iss`, `aud`, `sub` and optional `nbf`, and refreshes JWKS once for an unknown key ID. It rejects token-supplied key URLs, symmetric algorithms, ambiguous keys and non-signing JWKs. The verifier supports JWT-formatted access tokens only; opaque access tokens need a separately designed introspection adapter. No identity vendor, issuer, audience or production secret is configured. Browser BFF sessions, CSRF, listener/bootstrap, readiness and deployment wiring remain open.
 
-## Acceptance tests before implementation
+## Acceptance tests for remaining production integration
 
 - Reject invalid signature, issuer, audience, expiry, not-before and disallowed algorithm.
 - Reject unknown issuer/subject mapping and inactive membership.
