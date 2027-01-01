@@ -241,7 +241,7 @@ mod tests {
     }
     #[tokio::test]
     async fn locked_fiscal_period_rejects_posting_and_rolls_back() {
-        let uow = MemoryUnitOfWork { journal: Arc::new(Mutex::new(fixture_journal())), chart: fixture_chart(), period: FiscalPeriod::new(1404, Some(JalaliDate::new(1404, 9, 10).unwrap())) };
+        let uow = MemoryUnitOfWork { journal: Arc::new(Mutex::new(fixture_journal())), idempotency: Arc::new(Mutex::new(HashMap::new())), chart: fixture_chart(), period: FiscalPeriod::new(1404, Some(JalaliDate::new(1404, 9, 10).unwrap())) };
         let command = command(uow.clone(), AllowPosting);
         let result = command.post_draft(&context(), "journal-1").await;
         assert!(matches!(result, Err(ApplicationError::PostingValidation(errors)) if errors.iter().any(|e| matches!(e, ValidationError::LockedPeriod))));
