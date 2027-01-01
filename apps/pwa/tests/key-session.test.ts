@@ -77,4 +77,30 @@ describe("workspace key session", () => {
     expect(session.state).toBe("unlocked");
     expect(session.getKey().extractable).toBe(false);
   });
+  it("aborts an active key lease and rejects its result when locked", async () => {
+    const key = (await createWorkspaceKey(
+      new TextEncoder().encode("lease-test-passphrase"), context, testKdf
+    )).key;
+    const session = new WorkspaceKeySession();
+    session.activate(key);
+
+    let signal!: AbortSignal;
+    let finish!: (value: string) => void;
+    const pending = session.withKey((_activeKey, operationSignal) => {
+      signal = operationSignal;
+      return new Promise<string>((resolve) => { finish = resolve; });
+    });
+
+    session.lock();
+    expect(signal.aborted).toBe(true);
+    finish("must-not-be-accepted");
+    await expect(pending).rejects.toThrow("invalidated");
+    expect(() => session.getKey()).toThrow("locked");
+  });
+
+  it("rejects new key leases while locked", async () => {
+    const session = new WorkspaceKeySession();
+    await expect(session.withKey(async () => "not-allowed")).rejects.toThrow("locked");
+  });
+
 });
