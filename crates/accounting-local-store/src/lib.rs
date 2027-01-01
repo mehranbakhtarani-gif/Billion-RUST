@@ -297,7 +297,7 @@ impl LocalAccountingStore for SqliteLocalStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use accounting_application::offline::{LocalCommitState, LocalOperationEnvelope};
+    use accounting_application::offline::{LocalCommitState, LocalOperationEnvelope, PulledRecord};
 
     fn item(op: &str, revision: u64, sequence: u64) -> LocalOutboxItem {
         LocalOutboxItem {
