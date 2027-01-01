@@ -48,10 +48,12 @@ export async function createWorkspacePwaRuntime(
 
   try {
     kdf = (options.createKdfWorkerClient ?? createDefaultKdfWorkerClient)();
+    let lifecycle: WorkspaceKeyLifecycle | undefined;
+    const invalidateLifecycle = () => lifecycle?.invalidatePendingOperations();
     coordinator = options.createLockChannel
-      ? createWorkspaceKeyTabCoordinator(session, options.opaqueWorkspaceChannelId, options.createLockChannel)
-      : createWorkspaceKeyTabCoordinator(session, options.opaqueWorkspaceChannelId);
-    const lifecycle = new WorkspaceKeyLifecycle(store, session, coordinator);
+      ? createWorkspaceKeyTabCoordinator(session, options.opaqueWorkspaceChannelId, options.createLockChannel, invalidateLifecycle)
+      : createWorkspaceKeyTabCoordinator(session, options.opaqueWorkspaceChannelId, undefined, invalidateLifecycle);
+    lifecycle = new WorkspaceKeyLifecycle(store, session, coordinator);
     let disposed = false;
 
     const assertActive = (): void => {
@@ -64,15 +66,15 @@ export async function createWorkspacePwaRuntime(
       get state() { return session.state; },
       async createAndActivate(passphrase, context) {
         assertActive();
-        await lifecycle.createAndActivate(passphrase, context, kdf!, cryptoProvider);
+        await lifecycle!.createAndActivate(passphrase, context, kdf!, cryptoProvider);
       },
       async unlockFromStore(passphrase, context) {
         assertActive();
-        await lifecycle.unlockFromStore(passphrase, context, kdf!, cryptoProvider);
+        await lifecycle!.unlockFromStore(passphrase, context, kdf!, cryptoProvider);
       },
       lock() {
         assertActive();
-        lifecycle.lock();
+        lifecycle!.lock();
       },
       dispose() {
         if (disposed) return;
