@@ -291,12 +291,16 @@ impl LocalAccountingStore for SqliteLocalStore {
     }
 
     async fn mark_sync_in_progress(&self, operation_id: &str) -> Result<(), LocalStoreError> {
+        let mut tx = self.pool.begin().await.map_err(db)?;
         let result = sqlx::query(
             "UPDATE local_outbox SET state='sync_in_progress', attempts=attempts+1
              WHERE operation_id=? AND state IN ('locally_committed_pending_sync','sync_in_progress')"
-        ).bind(operation_id).execute(&self.pool).await.map_err(db)?;
+        ).bind(operation_id).execute(&mut *tx).await.map_err(db)?;
         if result.rows_affected() == 0 { return Err(LocalStoreError::NotFound); }
-        Ok(())
+        sqlx::query(
+            "UPDATE local_aggregates SET state='sync_in_progress' WHERE source_operation_id=?"
+        ).bind(operation_id).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
     }
 
     async fn apply_sync_result(&self, result: &SyncPushResult) -> Result<(), LocalStoreError> {
