@@ -64,7 +64,19 @@ A block-reservation optimization may be considered later only if every reserved 
 ## Consequences
 
 - Current `crypto.ts` random nonce generation is prototype-only and must not be described as production-safe nonce management.
-- Current IndexedDB schema has no durable per-DEK nonce allocator.
+- An isolated IndexedDB nonce namespace allocator prototype now exists in schema v3. It reserves a prefix and counter atomically and commits the increment before returning a nonce, but it is not connected to record encryption and its namespace is not authenticated by the current v1 DEK envelope.
 - The current KEK envelope format does not yet authenticate a record-nonce namespace or key-generation identifier.
 - No production readiness claim is made for encrypted persistence, recovery, backup/restore or DEK rotation.
 - UI contract remains unchanged; `ui-spec/PRESENTATION.md` is not affected.
+
+
+## Prototype implementation note (2027-01-02)
+
+An isolated allocator prototype has been added to IndexedDB schema v3:
+
+- `createNonceNamespace(generationId)` inserts a random 32-bit prefix and counter state with insert-only semantics.
+- `allocateNonce(generationId)` reserves one prefix||big-endian-uint64 value in a read-write transaction and returns it only after transaction completion. Failed reservations issue no nonce; committed gaps are allowed.
+- The counter is stored as a canonical decimal string to avoid depending on IndexedDB BigInt structured-clone behavior. Exhaustion is represented explicitly and fails closed.
+- Unit coverage exercises concurrent allocation from two database connections, close/reopen persistence, missing namespaces, duplicate initialization and exhausted state.
+
+This is deliberately not wired into `encryptRecord()` or key wrapping. Current DEK envelope v1 does not authenticate `generationId` or the random prefix, and existing records have no key-generation AAD. Therefore this prototype demonstrates the storage primitive only; it does not yet establish nonce uniqueness for production encryption or protect against rollback/restore. Envelope v2, authenticated generation metadata, allocator lifecycle integration and anti-rollback/restore policy remain prerequisites.
