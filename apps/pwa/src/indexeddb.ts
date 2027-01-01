@@ -146,7 +146,7 @@ export class IndexedDbLocalStore {
     return stored?.envelope;
   }
 
-  async readDecryptedWithSession(session: WorkspaceKeySession, context: RecordContext): Promise<Uint8Array | undefined> {
+  async readDecryptedWithSession(session: WorkspaceKeySessionLease, context: RecordContext): Promise<Uint8Array | undefined> {
     return session.withKey(async (key, signal) => {
       const envelope = await this.read(context.recordId);
       if (signal.aborted) throw new DOMException("Operation aborted", "AbortError");
