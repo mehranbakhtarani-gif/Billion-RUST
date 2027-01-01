@@ -23,7 +23,7 @@ Exact arithmetic and explicit validation are deterministic and dependency-free. 
 
 ## ADR-0002: General Ledger Trial Balance
 
-- Status: Implemented in feature branch; CI validation pending
+- Status: Implemented in feature branch; review pending
 - Scope: pure general-ledger reporting inside the accounting-domain crate
 
 ### Decision
@@ -40,3 +40,21 @@ Exact arithmetic and explicit validation are deterministic and dependency-free. 
 - Reversal vouchers are represented by their actual debit/credit lines and are processed as regular ledger activity.
 - This slice computes a single-currency trial balance; FX translation, persistence, API and UI remain out of scope.
 - Opening snapshot semantics are explicit and deterministic. A migration adapter must map legacy isOpeningEntry/isClosingEntry flags correctly.
+
+ 
+## ADR-0003: General-Purpose Financial Statements
+
+- Status: Implemented in feature branch; CI validation pending
+- Scope: GL-driven Balance Sheet, Profit & Loss and cash/bank movement summary
+
+### Decision
+- Compute statements only from the typed trial-balance report and journal entries; do not read invoices, inventory, payroll or UI state.
+- Classify accounts using ChartOfAccounts metadata and explicit mapping roots for cash/bank, non-current assets/liabilities, cost of goods sold and sales returns. No account-prefix or title heuristics are used.
+- Support a separate pre-closing trial-balance snapshot for Profit & Loss when a closed fiscal year needs performance reporting.
+- Use checked fixed-scale Money arithmetic throughout. A balance sheet is balanced only when the accounting equation difference is exactly zero; no hidden rounding tolerance is applied.
+- Cash movement is calculated from regular journal lines in the report's inclusive date range. Opening and closing vouchers are not treated as period cash flows; draft inclusion is explicit.
+
+### Consequences and boundaries
+- The application adapter must provide accurate account mapping roots and the appropriate pre-closing snapshot when required.
+- The report remains single-currency and pure. Cash flow here is a cash/bank movement summary, not a full indirect-method statement of cash flows.
+- Persistence, API, export formatting and UI rendering remain outside the domain service.
