@@ -1270,13 +1270,23 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                 for row in party_rows { known_parties.insert(database(row.try_get("id"))?); }
                 let unknown_party = journal.lines.iter().any(|line| line.party_id.as_ref()
                     .is_some_and(|id| !known_parties.contains(id)));
+                let invalid_dimensions = journal.lines.iter().any(|line| {
+                    line.cost_center_id.as_deref().is_some_and(|id| Uuid::parse_str(id).is_err())
+                        || line.project_id.as_deref().is_some_and(|id| Uuid::parse_str(id).is_err())
+                });
                 let errors = validate_for_posting(
                     &journal, &chart, &period,
                     PostingPolicy { require_party_dimensions: true, drafts_may_be_posted: true },
                 );
-                if unknown_party || !errors.is_empty() {
+                if unknown_party || invalid_dimensions || !errors.is_empty() {
                     final_decision = SyncTerminalDecision::Rejected {
-                        code: if unknown_party { "unknown_party_reference" } else { "journal_domain_validation_failed" }.into(),
+                        code: if unknown_party {
+                            "unknown_party_reference"
+                        } else if invalid_dimensions {
+                            "invalid_dimension_identifier"
+                        } else {
+                            "journal_domain_validation_failed"
+                        }.into(),
                     };
                 } else {
                     let journal_id = parse_uuid(&journal.id, "journal_id")?;
