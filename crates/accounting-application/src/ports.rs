@@ -61,6 +61,9 @@ pub trait JournalPostingAuthorizer: Send + Sync {
 /// until commit. Dropping an uncommitted adapter transaction must roll it back.
 #[async_trait]
 pub trait JournalPostingTransaction: Send {
+    /// Re-check active membership and permission inside the same transaction as posting.
+    /// This closes the authorization-revocation race between preflight and commit.
+    async fn authorize_posting(&mut self, actor_id: &str, journal_id: &str) -> Result<(), AuthorizationError>;
     async fn load_journal_for_update(&mut self, journal_id: &str) -> Result<Option<JournalEntry>, RepositoryError>;
     async fn load_chart_of_accounts(&mut self) -> Result<ChartOfAccounts, RepositoryError>;
     async fn load_fiscal_period(&mut self, fiscal_year: u16) -> Result<accounting_domain::FiscalPeriod, RepositoryError>;
