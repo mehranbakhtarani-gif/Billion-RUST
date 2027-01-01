@@ -16,7 +16,8 @@ Last updated: 2027-01-01
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
 | Application layer / use cases | Implemented; CI passed | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
-| Infrastructure / PostgreSQL adapter | Implemented; PostgreSQL 17 CI integration test passed | SQLx tenant-scoped reads, party directory, locked permission checks, atomic posting/audit and rollback of invalid journal |\n| Journal posting idempotency | Implemented; current CI validation pending | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request test remains pending |
+| Infrastructure / PostgreSQL adapter | Implemented; PostgreSQL 17 CI integration test passed | SQLx tenant-scoped reads, party directory, locked permission checks, atomic posting/audit and rollback of invalid journal |
+| Journal posting idempotency | Implemented; current CI validation pending | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request test remains pending |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
 
@@ -50,7 +51,8 @@ Last updated: 2027-01-01
 
 ## Journal posting command boundary
 
-- `JournalCommands::post_draft` accepts authenticated context, journal ID and a required idempotency key; it does not accept UI-supplied permissions or account/fiscal-period snapshots.\n- The key is scoped by tenant, actor and versioned operation in PostgreSQL. Same-request retries replay the persisted `JournalPostingResultDto`; key reuse for another journal returns a conflict. The key claim, posted state, audit event and response are committed atomically.
+- `JournalCommands::post_draft` accepts authenticated context, journal ID and a required idempotency key; it does not accept UI-supplied permissions or account/fiscal-period snapshots.
+- The key is scoped by tenant, actor and versioned operation in PostgreSQL. Same-request retries replay the persisted `JournalPostingResultDto`; key reuse for another journal returns a conflict. The key claim, posted state, audit event and response are committed atomically.
 - A required `JournalPostingAuthorizer` port checks the actor's posting permission.
 - The transaction must lock/re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
 - Duplicate posting is rejected. Invalid journals, authorization failures and persistence errors must not commit partial changes.
