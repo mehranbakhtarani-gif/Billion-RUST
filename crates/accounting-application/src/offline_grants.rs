@@ -39,6 +39,7 @@ pub trait OfflineGrantRepository: Send + Sync {
         device_id: &str,
         grant_id: &str,
         expires_at_unix: u64,
+        claims: &OfflineGrantClaims,
     ) -> Result<(), RepositoryError>;
 }
 
@@ -111,7 +112,7 @@ where
         let grant = self.signer.issue(context, device_id, claims, requested_lifetime_seconds)
             .map_err(OfflineGrantCommandError::Signing)?;
         self.repository.record_issued(
-            context, device_id, &grant.grant_id, grant.expires_at_unix,
+            context, device_id, &grant.grant_id, grant.expires_at_unix, &claims,
         ).await.map_err(OfflineGrantCommandError::Repository)?;
         Ok(grant)
     }
@@ -129,7 +130,7 @@ mod tests {
         async fn load_current_claims(&self, _: &AuthenticatedContext, _: &str) -> Result<Option<OfflineGrantClaims>, RepositoryError> {
             Ok(self.0.clone())
         }
-        async fn record_issued(&self, _: &AuthenticatedContext, _: &str, _: &str, _: u64) -> Result<(), RepositoryError> {
+        async fn record_issued(&self, _: &AuthenticatedContext, _: &str, _: &str, _: u64, _: &OfflineGrantClaims) -> Result<(), RepositoryError> {
             Ok(())
         }
     }
