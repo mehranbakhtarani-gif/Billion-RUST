@@ -117,6 +117,7 @@ fn valid_envelope(e: &LocalOperationEnvelope) -> bool {
         && e.device_sequence <= i64::MAX as u64
         && e.schema_version > 0
         && !e.encrypted_payload.is_empty()
+        && LocalOperationEnvelope::hash_payload(&e.encrypted_payload) == e.payload_hash
 }
 
 #[async_trait::async_trait]
@@ -321,7 +322,8 @@ impl LocalAccountingStore for SqliteLocalStore {
         for record in &page.records {
             if record.aggregate_type.trim().is_empty() || record.aggregate_id.trim().is_empty()
                 || record.revision == 0 || record.encrypted_payload.is_empty()
-                || record.state != LocalCommitState::ServerAccepted {
+                || record.state != LocalCommitState::ServerAccepted
+                || LocalOperationEnvelope::hash_payload(&record.encrypted_payload) != record.payload_hash {
                 return Err(LocalStoreError::InvalidEnvelope);
             }
             let existing = sqlx::query(
@@ -363,7 +365,7 @@ mod tests {
                 tenant_id: "tenant".into(), actor_id: "actor".into(), device_id: "device".into(),
                 operation_id: op.into(), aggregate_type: "journal".into(), aggregate_id: "j-1".into(),
                 aggregate_revision: revision, device_sequence: sequence, schema_version: 1,
-                created_at_unix_ms: 1, payload_hash: [revision as u8; 32],
+                created_at_unix_ms: 1, payload_hash: LocalOperationEnvelope::hash_payload(&[9, 8, 7]),
                 encrypted_payload: vec![9, 8, 7], device_signature: vec![0; 64], dependencies: vec![],
             },
             state: LocalCommitState::CommittedPendingSync, attempts: 0, last_error_code: None,
@@ -406,7 +408,7 @@ mod tests {
         assert_eq!(store.commit_local_operation(&item("op-2", 2, 1)).await, Err(LocalStoreError::StorageUnavailable));
         let page = SyncPullPage {
             records: vec![PulledRecord { aggregate_type:"party".into(), aggregate_id:"p1".into(),
-                revision:1, payload_hash:[4;32], encrypted_payload:vec![1,2], state:LocalCommitState::ServerAccepted }],
+                revision:1, payload_hash:LocalOperationEnvelope::hash_payload(&[1,2]), encrypted_payload:vec![1,2], state:LocalCommitState::ServerAccepted }],
             next_cursor:Some("cursor-1".into()), has_more:false,
         };
         store.apply_pull_page("tenant", &page).await.unwrap();
