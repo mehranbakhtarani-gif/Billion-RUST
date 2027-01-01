@@ -109,7 +109,7 @@ where
             || !claims.data_scope.contains("journal") {
             return Err(OfflineGrantCommandError::Forbidden);
         }
-        let grant = self.signer.issue(context, device_id, claims, requested_lifetime_seconds)
+        let grant = self.signer.issue(context, device_id, claims.clone(), requested_lifetime_seconds)
             .map_err(OfflineGrantCommandError::Signing)?;
         self.repository.record_issued(
             context, device_id, &grant.grant_id, grant.expires_at_unix, &claims,
