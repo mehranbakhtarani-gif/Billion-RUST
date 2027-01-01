@@ -221,6 +221,9 @@ mod tests {
         let result = command.post_draft(&context(), "journal-1", "test-key-1").await.unwrap();
         assert_eq!(result.status, "posted"); assert_eq!(result.line_count, 2);
         assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Posted);
+        let replay = command.post_draft(&context(), "journal-1", "test-key-1").await.unwrap();
+        assert_eq!(replay, result, "same key and request replays the original response");
+        assert!(matches!(command.post_draft(&context(), "journal-other", "test-key-1").await, Err(ApplicationError::IdempotencyKeyConflict)));
     }
     #[tokio::test]
     async fn invalid_journal_rolls_back_without_mutating_draft() {
