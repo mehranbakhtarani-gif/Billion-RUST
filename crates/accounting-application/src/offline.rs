@@ -5,7 +5,7 @@
 use async_trait::async_trait;
 use crate::{context::AuthenticatedContext, offline_authorization::VerifiedOfflineAuthorization};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LocalCommitState {
     Draft,
     CommittedPendingSync,
@@ -28,7 +28,7 @@ impl LocalCommitState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LocalOperationEnvelope {
     pub tenant_id: String,
     pub actor_id: String,
@@ -45,7 +45,7 @@ pub struct LocalOperationEnvelope {
     pub dependencies: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LocalOutboxItem {
     pub envelope: LocalOperationEnvelope,
     pub state: LocalCommitState,
@@ -63,7 +63,7 @@ pub enum LocalStoreError {
     CorruptData,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SyncDisposition {
     Accepted { central_id: String, central_version: u64 },
     Conflict { code: String, message: String },
@@ -71,7 +71,7 @@ pub enum SyncDisposition {
     Retryable { code: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SyncPushResult {
     pub operation_id: String,
     pub payload_hash: [u8; 32],
@@ -166,7 +166,7 @@ where
                     if result.operation_id != item.envelope.operation_id || result.payload_hash != item.envelope.payload_hash {
                         return Err("sync_response_integrity_error".into());
                     }
-                    match result.disposition {
+                    match &result.disposition {
                         SyncDisposition::Accepted { .. } => summary.accepted += 1,
                         SyncDisposition::Conflict { .. } => summary.conflicts += 1,
                         SyncDisposition::Rejected { .. } => summary.rejected += 1,
