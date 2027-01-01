@@ -18,28 +18,24 @@ afterEach(() => {
 describe("encrypted IndexedDB local store", () => {
   it("encrypts records and atomically stores a revision with its outbox item", async () => {
     const key = await createAesGcmKey();
+    const session = new WorkspaceKeySession();
+    session.activate(key);
     const store = await IndexedDbLocalStore.open("test-" + crypto.randomUUID());
     stores.push(store);
+    const context = { tenantId: "tenant-a", deviceId: "device-a", schemaVersion: 1 };
 
-    const result = await store.commitRevisionAndOutbox(
-      key,
-      { tenantId: "tenant-a", deviceId: "device-a", schemaVersion: 1 },
+    const result = await store.commitRevisionAndOutboxWithSession(
+      session, context,
       encoder.encode("revision-sensitive-content"),
       encoder.encode("outbox-sensitive-content")
     );
 
-    const revision = await store.read(result.revisionRecordId);
-    const outbox = await store.read(result.outboxRecordId);
-    expect(revision).toBeDefined();
-    expect(outbox).toBeDefined();
-    expect(decoder.decode(await decryptRecord(key, {
-      tenantId: "tenant-a", deviceId: "device-a", recordId: result.revisionRecordId,
-      schemaVersion: 1, purpose: "aggregate-revision"
-    }, revision!))).toBe("revision-sensitive-content");
-    expect(decoder.decode(await decryptRecord(key, {
-      tenantId: "tenant-a", deviceId: "device-a", recordId: result.outboxRecordId,
-      schemaVersion: 1, purpose: "sync-outbox"
-    }, outbox!))).toBe("outbox-sensitive-content");
+    expect(decoder.decode(await store.readDecryptedWithSession(session, {
+      ...context, recordId: result.revisionRecordId, purpose: "aggregate-revision"
+    }))).toBe("revision-sensitive-content");
+    expect(decoder.decode(await store.readDecryptedWithSession(session, {
+      ...context, recordId: result.outboxRecordId, purpose: "sync-outbox"
+    }))).toBe("outbox-sensitive-content");
 
     const raw = JSON.stringify(await store.readAll());
     expect(raw).not.toContain("revision-sensitive-content");
