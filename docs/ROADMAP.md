@@ -462,3 +462,11 @@
 - Validation for commit `8126c9bccddad317141117e511419823b2f726bb` is pending GitHub Actions; do not treat this slice as CI-validated until both Rust and PWA checks complete successfully.
 - Remaining: audit every external consumer before removing compatibility key access, wire lock/tab coordination into the eventual app lifecycle, and complete browser integration/security review.
 - No UI contract changed; `ui-spec/PRESENTATION.md` remains unchanged.
+
+## 25. Workspace session key-handle encapsulation
+- Made the raw active-key accessor private to `WorkspaceKeySession`; external consumers must perform protected work through `withKey` leases.
+- Session reactivation now aborts outstanding leases before installing a replacement DEK, preventing old-key operations from continuing as if they belonged to the new active session.
+- Added regression coverage for reactivation abort and migrated session tests away from the raw accessor.
+- GitHub Actions validation for this slice is pending; no completion claim until Rust and PWA checks pass.
+- Remaining: replace direct `activate` use with the eventual application lifecycle where appropriate; integrate tab coordinator into real app lifecycle; browser integration/security review.
+- No UI contract changed; `ui-spec/PRESENTATION.md` remains unchanged.
