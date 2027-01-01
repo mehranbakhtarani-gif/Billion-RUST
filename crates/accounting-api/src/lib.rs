@@ -2,47 +2,23 @@
 use std::sync::Arc;
 use accounting_application::{
  dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
- ports::TenantIdentityRepository,
+ ports::{BearerIdentityVerifier, AuthenticationError, TenantIdentityRepository, VerifiedIdentity},
  queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
  AccountingReadRepository,
 };
-use async_trait::async_trait;
 use axum::{
  extract::{Path, Query, State}, http::{header, HeaderMap, StatusCode},
  response::{IntoResponse, Response}, routing::get, Json, Router,
 };
 use serde::{Deserialize, Serialize};
 
-/// Identity values may only be returned after OIDC signature, issuer, audience,
-/// expiry, not-before and algorithm validation against trusted provider metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedIdentity { issuer: String, subject: String }
-impl VerifiedIdentity {
- pub fn new(issuer: impl Into<String>, subject: impl Into<String>) -> Result<Self, AuthenticationError> {
-  let issuer=issuer.into().trim().to_owned(); let subject=subject.into().trim().to_owned();
-  if issuer.is_empty() || subject.is_empty() { return Err(AuthenticationError::InvalidCredential); }
-  Ok(Self { issuer, subject })
- }
- pub fn issuer(&self)->&str { &self.issuer }
- pub fn subject(&self)->&str { &self.subject }
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuthenticationError { InvalidCredential, VerifierUnavailable }
-
-/// Provider adapter contract. Implementations must validate credentials and
-/// must never derive identity from an unverified JWT payload.
-#[async_trait]
-pub trait IdentityAuthenticator: Send + Sync {
- async fn authenticate_bearer(&self, token: &str)->Result<VerifiedIdentity,AuthenticationError>;
-}
-
 pub struct ApiState<R> {
  queries: AccountingQueries<R>,
- authenticator: Arc<dyn IdentityAuthenticator>,
+ authenticator: Arc<dyn BearerIdentityVerifier>,
  tenant_identity: Arc<dyn TenantIdentityRepository>,
 }
 impl<R> ApiState<R> {
- pub fn new(queries:AccountingQueries<R>,authenticator:Arc<dyn IdentityAuthenticator>,tenant_identity:Arc<dyn TenantIdentityRepository>)->Self {
+ pub fn new(queries:AccountingQueries<R>,authenticator:Arc<dyn BearerIdentityVerifier>,tenant_identity:Arc<dyn TenantIdentityRepository>)->Self {
   Self { queries, authenticator, tenant_identity }
  }
 }
@@ -186,6 +162,7 @@ impl From<TrialBalanceReportDto> for ApiTrialBalanceResponse {
 #[cfg(test)]
 mod tests {
  use super::*;
+ use async_trait::async_trait;
  use accounting_application::{context::AuthenticatedContext,ports::{LedgerRecord,RepositoryError},AccountingReadRepository};
  use accounting_domain::{account::ChartOfAccounts,date::JalaliDate};
  use axum::{body::Body,http::Request};
@@ -201,7 +178,7 @@ mod tests {
  }
  struct RejectingAuthenticator;
  #[async_trait]
- impl IdentityAuthenticator for RejectingAuthenticator {
+ impl BearerIdentityVerifier for RejectingAuthenticator {
   async fn authenticate_bearer(&self,_:&str)->Result<VerifiedIdentity,AuthenticationError> { Err(AuthenticationError::InvalidCredential) }
  }
  struct EmptyTenantIdentity;
@@ -212,7 +189,7 @@ mod tests {
  }
  struct AcceptingAuthenticator;
  #[async_trait]
- impl IdentityAuthenticator for AcceptingAuthenticator {
+ impl BearerIdentityVerifier for AcceptingAuthenticator {
   async fn authenticate_bearer(&self,token:&str)->Result<VerifiedIdentity,AuthenticationError> {
    if token=="test-token" { VerifiedIdentity::new("https://issuer.test","subject-1") }
    else { Err(AuthenticationError::InvalidCredential) }
