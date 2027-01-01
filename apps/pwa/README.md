@@ -2,25 +2,25 @@
 
 This package is the browser-specific persistence boundary for the installable PWA. It is independent of React, Rust Domain, Rust Application and the server.
 
-## Implemented in this slice
+## Implemented
 
-- WebCrypto AES-256-GCM record encryption with authenticated context binding for tenant, device, opaque record ID, schema version and purpose.
-- Non-extractable AES-GCM key generation for tests and future key-provider integration.
-- IndexedDB storage of opaque record IDs and encrypted envelopes only; no plaintext tenant/device identifiers or business indexes are written.
-- Revision and sync-outbox envelopes are encrypted before a single IndexedDB read-write transaction and then written together atomically.
-- Tampering and authenticated-context mismatch fail closed.
-- A typed KDF Worker client protocol that transfers private copies of passphrase/salt buffers, validates 32-byte responses, and rejects pending work on worker failure or shutdown.
+- WebCrypto AES-256-GCM record encryption with authenticated context binding.
+- IndexedDB storage of encrypted envelopes and atomic revision/outbox writes.
+- Rust Argon2id KDF compiled to browser WASM and generated wasm-bindgen glue in CI.
+- A module Worker initializes the WASM module, derives the KEK, imports it as a non-extractable AES-GCM CryptoKey using WebCrypto, clears transient typed arrays best-effort, and returns only the CryptoKey handle.
+- Typed Worker client transfers private copies of passphrase/salt buffers and validates the returned CryptoKey.
+- Vite bundles the Worker and WASM module for the browser package.
 
-## Key lifecycle design
+## Key lifecycle status
 
-The proposed key lifecycle and threat model are documented in [`adr-pwa-key-lifecycle.md`](../../docs/architecture/adr-pwa-key-lifecycle.md). That ADR is Proposed, not accepted. The current key generation helper is not a key vault and must not be used as evidence that unlock, recovery, rotation or device replacement are implemented.
+The proposed key lifecycle and threat model are documented in [`adr-pwa-key-lifecycle.md`](../../docs/architecture/adr-pwa-key-lifecycle.md). That ADR remains Proposed. The Worker now performs KDF and KEK import, but DEK generation/wrapping, persistent key envelope, unlock, lock, recovery, rotation and device replacement are not implemented.
 
-## Explicit limitations
+## Security and production limitations
 
-The KDF Worker client is only the message boundary; no worker entry point, generated WASM glue integration, WebCrypto key wrapping, or browser runtime execution is implemented yet. The client must not be treated as a complete key derivation or key vault.
+The current Argon2id parameters (19 MiB, two iterations, one lane) mirror the native implementation only for parity evaluation; they are not an approved browser production policy. Mobile performance and memory benchmarks, supported-browser testing and an independent security review remain required.
 
-This is a foundation, not production-ready offline storage. Key persistence, wrapping, unlock/recovery/rotation, nonce lifecycle across key restore, keyed indexes, multi-tab coordination, quota/eviction recovery, migrations, backup/restore, service worker, offline UI and sync integration are not implemented. Random 96-bit GCM nonces are generated with WebCrypto; production key lifecycle and nonce-use limits require a separate reviewed design before high-volume use. No plaintext fallback is provided.
+The returned CryptoKey is non-extractable but can still be used by same-origin code while unlocked. This does not mitigate XSS or malicious same-origin scripts. JavaScript/WASM buffer clearing is best-effort, not guaranteed zeroization. No plaintext fallback is provided.
 
-The caller must supply canonical serialized bytes. Monetary values must remain exact strings/integer representations; callers must not serialize money through JavaScript floating point.
+This is not production-ready offline storage. Nonce lifecycle across tabs/restarts/restores, full key lifecycle, encrypted backup/restore, metadata/index leakage review, quota recovery, Service Worker, offline UI and server sync integration remain outstanding. Monetary values must be serialized exactly and must never pass through JavaScript floating point.
 
-Run npm install, npm run check and npm test from this directory.
+CI builds the WASM glue into `src/generated` before TypeScript checks and Vite bundling. Run `npm install`, `npm run check`, `npm test` and `npm run build` from this directory.
