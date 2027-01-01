@@ -32,13 +32,13 @@ pub struct AccountingQueries<R> { pub(crate) repository: R }
 impl<R: AccountingReadRepository> AccountingQueries<R> {
     pub fn new(repository: R) -> Self { Self { repository } }
 
-    pub fn trial_balance(&self, request: TrialBalanceRequest) -> Result<TrialBalanceReportDto, ApplicationError> {
+    pub async fn trial_balance(&self, request: TrialBalanceRequest) -> Result<TrialBalanceReportDto, ApplicationError> {
         let query = TrialBalanceQuery::new(request.date_from, request.date_to, request.currency, request.scale)
             .map_err(ApplicationError::InvalidRequest)?
             .with_drafts(if request.include_drafts { DraftPolicy::IncludeForPreview } else { DraftPolicy::Exclude })
             .with_closing_entries(if request.include_closing_entries { ClosingEntryPolicy::Include } else { ClosingEntryPolicy::Exclude });
-        let chart = self.repository.load_chart_of_accounts()?;
-        let records = self.repository.load_ledger_records(request.date_to, request.include_drafts)?;
+        let chart = self.repository.load_chart_of_accounts().await?;
+        let records = self.repository.load_ledger_records(request.date_to, request.include_drafts).await?;
         let entries: Vec<LedgerEntry<'_>> = records.iter()
             .map(|record| LedgerEntry { journal: &record.journal, kind: record.kind }).collect();
         let report = compute_trial_balance(&entries, &chart, query).map_err(ApplicationError::Domain)?;
@@ -62,12 +62,13 @@ mod tests {
         records: Vec<LedgerRecord>,
     }
 
+    #[async_trait::async_trait]
     impl AccountingReadRepository for MemoryReadRepository {
-        fn load_chart_of_accounts(&self) -> Result<ChartOfAccounts, RepositoryError> {
+        async fn load_chart_of_accounts(&self) -> Result<ChartOfAccounts, RepositoryError> {
             Ok(self.chart.clone())
         }
 
-        fn load_ledger_records(&self, through_date: JalaliDate, include_drafts: bool) -> Result<Vec<LedgerRecord>, RepositoryError> {
+        async fn load_ledger_records(&self, through_date: JalaliDate, include_drafts: bool) -> Result<Vec<LedgerRecord>, RepositoryError> {
             Ok(self.records.iter().filter(|record| {
                 record.journal.date <= through_date
                     && (include_drafts || record.journal.status == JournalStatus::Posted)
@@ -96,8 +97,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn trial_balance_query_returns_application_dto_and_excludes_drafts_by_default() {
+    #[tokio::test]
+    async fn trial_balance_query_returns_application_dto_and_excludes_drafts_by_default() {
         let repository = MemoryReadRepository {
             chart: chart(),
             records: vec![
@@ -107,7 +108,7 @@ mod tests {
         };
         let queries = AccountingQueries::new(repository);
         let request = TrialBalanceRequest::new(date("1404/09/01"), date("1404/09/30"), Currency::Irr, 0);
-        let report = queries.trial_balance(request).unwrap();
+        let report = queries.trial_balance(request).await.unwrap();
 
         assert_eq!(report.rows.len(), 2);
         assert_eq!(report.total_turnover_debit.minor_units, 100);
