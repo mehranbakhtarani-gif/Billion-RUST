@@ -208,6 +208,28 @@ pub struct DeviceEnrollmentRequest {
     pub proof_signature: Vec<u8>,
 }
 
+impl DeviceEnrollmentRequest {
+    pub fn signing_bytes(&self, tenant_id: &str, actor_id: &str, nonce: &[u8]) -> Result<Vec<u8>, LocalStoreError> {
+        #[derive(serde::Serialize)]
+        struct Claims<'a> {
+            tenant_id: &'a str,
+            actor_id: &'a str,
+            challenge_id: &'a str,
+            device_id: &'a str,
+            label: &'a str,
+            nonce: &'a [u8],
+        }
+        serde_json::to_vec(&Claims {
+            tenant_id,
+            actor_id,
+            challenge_id: &self.challenge_id,
+            device_id: &self.device_id,
+            label: &self.label,
+            nonce,
+        }).map_err(|_| LocalStoreError::CorruptData)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EnrolledDevice {
     pub device_id: String,
