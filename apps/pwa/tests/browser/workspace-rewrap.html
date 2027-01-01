@@ -32,6 +32,7 @@
     const verification = document.querySelector("#verification");
     const rewrapButton = document.querySelector("#rewrap");
     let waitingForPeer = false;
+    let peerReady = false;
     let rewrapStarted = false;
 
     function updateState() {
@@ -60,9 +61,12 @@
     }
 
     control.addEventListener("message", (event) => {
-      if (event.data?.type === "ready" && event.data?.tab !== tabId && waitingForPeer) {
-        waitingForPeer = false;
-        void runRewrap();
+      if (event.data?.type === "ready" && event.data?.tab !== tabId) {
+        peerReady = true;
+        if (waitingForPeer) {
+          waitingForPeer = false;
+          void runRewrap();
+        }
       }
     });
 
@@ -89,6 +93,10 @@
       rewrapResult.dataset.status = "waiting";
       rewrapResult.textContent = "waiting";
       control.postMessage({ type: "ready", tab: tabId });
+      if (peerReady) {
+        waitingForPeer = false;
+        void runRewrap();
+      }
     });
 
     async function verify(passphrase) {
