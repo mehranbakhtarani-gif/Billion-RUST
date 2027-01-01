@@ -48,6 +48,23 @@ describe("workspace key lifecycle orchestration", () => {
     )).rejects.toThrow("authentication failed");
   });
 
+  it("rejects malformed envelopes before invoking the expensive KDF", async () => {
+    let calls = 0;
+    const countingKdf: KdfKeyDeriver = {
+      async deriveKey() {
+        calls += 1;
+        return testKdf.deriveKey(new TextEncoder().encode("unused"), new Uint8Array(16));
+      }
+    };
+    const passphrase = new TextEncoder().encode("correct-passphrase");
+    const created = await createWorkspaceKey(passphrase, context, testKdf);
+    const malformed = { ...created.envelope, salt: new Uint8Array(8) };
+
+    await expect(unlockWorkspaceKey(passphrase, context, malformed, countingKdf))
+      .rejects.toThrow("malformed DEK envelope");
+    expect(calls).toBe(0);
+  });
+
   it("rejects empty or oversized passphrase byte input", async () => {
     await expect(createWorkspaceKey(new Uint8Array(), context, testKdf)).rejects.toThrow("1 to 1024");
     await expect(createWorkspaceKey(new Uint8Array(1025), context, testKdf)).rejects.toThrow("1 to 1024");
