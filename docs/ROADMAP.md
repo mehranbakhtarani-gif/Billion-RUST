@@ -647,7 +647,7 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [x] تخصیص اتمیک در تراکنش read-write؛ مقدار nonce فقط پس از commit تراکنش به caller تحویل داده می‌شود.
 - [x] ذخیرهٔ شمارنده به‌شکل decimal string canonical و رد حالت malformed یا exhausted؛ جلوگیری از wraparound.
 - [x] تست دو اتصال مستقل IndexedDB، تخصیص‌های هم‌زمان، یکتایی counter، close/reopen، namespace مفقود، ایجاد تکراری و exhaustion.
-- [x] اجرای PWA و Rust CI روی commitهای allocator و تست‌های اولیه؛ هر دو workflow روی کد اولیه موفق شدند. اجرای CI پس از گسترش تست‌های مرز شمارنده در انتظار است.
+- [x] اجرای PWA و Rust CI روی commit گسترش‌یافتهٔ تست‌های مرزی `9d06d90bc0eeac826c3bad899623e7bfc134a47d`؛ PWA run `53210235048` و Rust run `53210235043` هر دو موفق شدند.
 - [ ] اتصال امن namespace به نسل DEK و AAD احراز هویت‌شده؛ قالب فعلی envelope v1 این metadata را پوشش نمی‌دهد.
 - [ ] اتصال allocator به `encryptRecord()` و مسیر wrapping فقط پس از نسخه‌بندی envelope/record و طراحی مهاجرت سازگار.
 - [ ] تست transaction abort/crash، rollback/restore، budget، مهاجرت و مرورگرهای واقعی.
@@ -675,3 +675,6 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [ ] پیاده‌سازی staged migration و cutover با crash/quota/restore fault injection و تست مرورگر واقعی.
 
 سند تکمیلی: `docs/architecture/adr-pwa-aes-gcm-nonce-lifecycle.md`. این زیرمرحله فقط طراحی را روشن می‌کند؛ هیچ مسیر رمزنگاری فعال یا ادعای production readiness اضافه نشده است. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+اعتبارسنجی تکمیلی زیرمرحله ۳۹: پس از افزودن تست gap و مرز نهایی uint64، هر دو CI روی commit کد `9d06d90bc0eeac826c3bad899623e7bfc134a47d` با موفقیت پایان یافتند: PWA `53210235048` و Rust `53210235043`. تغییرات زیرمرحلهٔ ۴۰ مستنداتی‌اند و روی commit مستنداتی جدید CI جداگانه‌ای گزارش نشده است.
