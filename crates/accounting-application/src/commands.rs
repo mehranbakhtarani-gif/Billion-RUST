@@ -128,7 +128,6 @@ mod tests {
         store: Arc<Mutex<JournalEntry>>,
         chart: ChartOfAccounts,
         period: FiscalPeriod,
-        finished: bool,
     }
 
     #[async_trait::async_trait]
@@ -154,7 +153,6 @@ mod tests {
         }
         async fn commit(mut self: Box<Self>) -> Result<(), RepositoryError> {
             *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone();
-            self.finished = true;
             Ok(())
         }
         async fn rollback(mut self: Box<Self>) -> Result<(), RepositoryError> {
@@ -169,7 +167,7 @@ mod tests {
             let journal = self.journal.lock().expect("memory store mutex poisoned").clone();
             Ok(Box::new(MemoryTransaction {
                 journal, store: Arc::clone(&self.journal), chart: self.chart.clone(),
-                period: self.period, finished: false,
+                period: self.period,
             }))
         }
     }
