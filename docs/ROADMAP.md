@@ -5,7 +5,7 @@
 - آخرین بازبینی: 2027-01-01
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- HEAD پیش از ثبت این به‌روزرسانی: `3bb6da61dd244517e7abe2217f21391cbd12f429`
+- HEAD پیش از ثبت این به‌روزرسانی: `50e6041968980f33230fafb0b9f0e26c781b14c3`
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
@@ -166,8 +166,8 @@
 - [x] افزودن تست ماندگاری سند و Outbox پس از بستن و بازگشایی store.
 - [x] تعیین پلتفرم هدف محصول: PWA نصب‌پذیر؛ استفاده روی دسکتاپ و موبایل از طریق مرورگرهای پشتیبانی‌شده است، نه برنامه‌های native مستقل.
 - [x] تصویب جهت معماری ذخیره‌سازی PWA در ADR: IndexedDB برای داده محلی تراکنشی و WebCrypto برای رمزنگاری authenticated تمام رکوردها و metadata حساس؛ پیاده‌سازی هنوز انجام نشده است.
-- [ ] پیاده‌سازی adapter مرورگر IndexedDB با قرارداد مستقل از Application و تراکنش اتمیک revision + Outbox.
-- [ ] پیاده‌سازی رمزنگاری کامل رکوردها، metadata و indexهای حساس با WebCrypto AES-GCM و طراحی leakage-reviewed برای جست‌وجو.
+- [x] ایجاد پایه اولیه آداپتور مرورگری IndexedDB مستقل از Rust/Application؛ نوشتن revision رمزنگاری‌شده و outbox رمزنگاری‌شده در یک تراکنش read-write اتمیک (دامنه اولیه؛ نه adapter کامل production).
+- [ ] تکمیل رمزنگاری تمام رکوردها، metadata و indexهای حساس و طراحی leakage-reviewed برای جست‌وجو؛ AES-GCM اولیه برای payloadهای revision/outbox و AAD متصل به tenant/device/record/schema/purpose ایجاد شده، اما indexها و همه metadataها هنوز پوشش کامل ندارند.
 - [ ] پیاده‌سازی Service Worker برای نصب، cache نسخه‌دار application shell و cold-start آفلاین؛ داده حسابداری حساس نباید در Cache API جایگزین store رمزنگاری‌شده شود.
 - [ ] طراحی و پیاده‌سازی key lifecycle مرورگر: generation، unlock، wrapping، persistence، recovery، rotation، lock/logout و device replacement.
 - [ ] پیاده‌سازی مدیریت quota، درخواست persistent storage، eviction، private browsing، multi-tab coordination و interrupted writes.
@@ -234,8 +234,8 @@
 
 - [x] خطای Clippy مربوط به lint مربوط به manual_range_contains در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شده است.
 - [x] اجرای CI پس از اصلاح Clippy: [Run 53106606957](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106606957) روی commit `91b70fed2b68971b58fbf907a4dc092f16428430` با نتیجه success کامل شد. این نتیجه مربوط به همان SHA است و به commitهای بعدی تعمیم داده نمی‌شود.
-- [ ] اجرای CI برای تست‌های tamper بسته‌بندی کلید در commit جدید `e3498783c347e5feeeb40ec8cef943e82c751a7b`.
-- [ ] اجرای PR CI [Run 53106630851](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106630851) برای HEAD مستنداتی `aec7cd8809858bb97ed5f4010746d39b56ebc9f1` نیز هنگام آخرین بررسی در حال اجرا بود.
+- [x] اجرای CI برای تست‌های tamper بسته‌بندی کلید در commit `e3498783c347e5feeeb40ec8cef943e82c751a7b`؛ اجرای بعدی روی HEAD مستنداتی `50e6041968980f33230fafb0b9f0e26c781b14c3` نیز در [Run 53107657411](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53107657411) با نتیجه success کامل شد.
+- [ ] بررسی CI اختصاصی PWA پس از اضافه‌شدن workflow جدید؛ نتیجه آن باید روی commit حاوی apps/pwa ثبت شود.
 - [ ] افزودن coverage هدفمند برای تمام قواعد Domain و مسیرهای حساس.
 - [ ] افزودن تست end-to-end از API تا PostgreSQL با role محدود برای تمام commandها.
 - [ ] افزودن تست end-to-end آفلاین از ثبت محلی تا پذیرش مرکزی و pull نتیجه.
@@ -259,14 +259,14 @@
 - Local store اکنون schema version 1 و مسیر adoption تراکنشی از schema قدیمیِ بدون نسخه دارد؛ migrationهای بعدی و سیاست rollback هنوز تکمیل نشده‌اند. رمزنگاری کامل فایل پایگاه داده، مدیریت کامل کلید و backup/restore همچنان پیاده‌سازی نشده‌اند.
 - پیاده‌سازی کامل sync چنددستگاهی و پذیرش نهایی سمت سرور هنوز تمام نشده است.
 - frontend اجرایی هنوز ساخته نشده است؛ فعلاً قرارداد و مشخصات طراحی وجود دارد.
-- پلتفرم محصول مشخص شده است: PWA نصب‌پذیر؛ دسکتاپ، تبلت و موبایل از طریق مرورگرهای پشتیبانی‌شده پوشش داده می‌شوند. آداپتور PWA هنوز پیاده‌سازی نشده است.
+- پلتفرم محصول مشخص شده است: PWA نصب‌پذیر. پایه اولیه browser storage در `apps/pwa` ایجاد شده؛ shell رابط کاربری، Service Worker، چرخه عمر کلید، backup/restore و offline production readiness همچنان پیاده‌سازی نشده‌اند.
 
 **گام بعدی پیشنهادی**
 
 1. دریافت نتیجه کامل CI پس از اصلاح Clippy و رفع هر خطای احتمالی باقی‌مانده.
-2. طراحی قراردادهای browser storage/key provider مستقل از Application و تعریف threat model مخصوص PWA.
-3. پیاده‌سازی IndexedDB adapter با atomic revision + encrypted outbox و تست crash/quota/multi-tab.
-4. پیاده‌سازی WebCrypto برای رمزنگاری رکوردها، metadata و indexها؛ سپس key lifecycle و recovery.
+2. تکمیل قرارداد browser storage/key provider مستقل از Application و بازبینی threat model مخصوص PWA.
+3. تکمیل adapter IndexedDB با تست‌های crash/quota/multi-tab و سیاست migration.
+4. تکمیل رمزنگاری metadata/indexها، nonce lifecycle و key lifecycle شامل recovery و rotation.
 5. پیاده‌سازی Service Worker برای offline shell، update coordination و تست cold-start بدون شبکه.
 6. طراحی و پیاده‌سازی encrypted backup/restore و سپس آزمون end-to-end آفلاین تا پذیرش مرکزی.
 7. پس از تثبیت قراردادهای هر قابلیت، به‌روزرسانی همین Roadmap و `ui-spec/PRESENTATION.md`.
@@ -280,3 +280,21 @@
 | 2027-01-01 | تعیین PWA به‌عنوان پلتفرم محصول؛ تصویب IndexedDB + WebCrypto و هم‌راستاسازی ADR ذخیره‌سازی، معماری offline-first و UI spec. این تصمیم معماری است و پیاده‌سازی PWA هنوز انجام نشده است. |
 | 2027-01-01 | افزودن آزمون‌های tamper و envelope-malformation برای بسته‌بندی کلید DEK، شامل دست‌کاری ciphertext، salt، nonce و fingerprint و کنترل tenant/device؛ CI برای commit جدید در انتظار نتیجه است. |
 
+
+## 14. پایه اولیه ذخیره‌سازی مرورگری PWA
+
+- [x] ایجاد پکیج مستقل TypeScript در `apps/pwa`؛ بدون وابستگی به React، Rust Domain یا Rust Application.
+- [x] ایجاد primitive رمزنگاری WebCrypto AES-256-GCM با کلید non-extractable و AAD شامل tenant، device، شناسه opaque رکورد، schema version و purpose.
+- [x] ایجاد IndexedDB object store با شناسه‌های opaque و envelope رمزنگاری‌شده؛ شناسه‌های tenant/device و business metadata به‌صورت plaintext ذخیره نمی‌شوند.
+- [x] رمزنگاری revision و outbox پیش از بازکردن تراکنش و ثبت هر دو در یک تراکنش read-write؛ از await کردن WebCrypto داخل تراکنش IndexedDB اجتناب شده است.
+- [x] افزودن تست round-trip، بررسی عدم افشای متن/شناسه‌ها در رکورد خام، رد دستکاری ciphertext/AAD و رد کلید extractable.
+- [x] افزودن workflow مستقل GitHub Actions برای type-check و تست‌های PWA.
+- [ ] اجرای workflow جدید PWA روی commit این پیاده‌سازی و رفع خطاهای احتمالی آن.
+- [ ] تکمیل key lifecycle، nonce lifecycle و سیاست restore/key rotation؛ nonce تصادفی ۹۶ بیتی فعلی به‌تنهایی تضمین کافی برای production در حجم بالا نیست.
+- [ ] تکمیل metadata/index encryption، multi-tab coordination، quota/eviction، migration، backup/restore و Service Worker.
+
+این مرحله فقط پایه persistence مرورگر است و به معنی آماده‌بودن PWA، رمزنگاری کامل metadata یا پشتیبانی production از کار آفلاین نیست. چون قرارداد و رفتار صفحه‌ای UI تغییر نکرده، `ui-spec/PRESENTATION.md` در این مرحله عمداً تغییر نکرده است.
+
+| تاریخ | تغییر |
+|---|---|
+| 2027-01-01 | ایجاد پایه اولیه PWA browser persistence در `apps/pwa`: AES-GCM envelope، AAD وابسته به tenant/device/record/schema/purpose، IndexedDB و commit اتمیک revision + outbox، تست‌های اولیه و workflow مستقل PWA. UI spec بدون تغییر ماند چون قرارداد صفحه/گردش‌کار تغییر نکرد. |
