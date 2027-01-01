@@ -116,6 +116,18 @@ impl From<RepositoryError> for SyncValidationError {
     fn from(value: RepositoryError) -> Self { Self::Repository(value) }
 }
 
+impl std::fmt::Display for SyncValidationError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidBatch => formatter.write_str("sync validation batch is invalid"),
+            Self::Repository(error) => write!(formatter, "sync validation repository error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SyncValidationError {}
+
+
 pub struct SyncValidationService<R, D> {
     repository: R,
     decryptor: D,
