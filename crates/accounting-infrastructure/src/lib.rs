@@ -1194,6 +1194,7 @@ impl SyncValidationRepository for PgSyncValidationRepository {
         let tenant = parse_uuid(&operation.tenant_id, "tenant_id")?;
         let actor = parse_uuid(&operation.actor_id, "actor_id")?;
         let device = parse_uuid(&operation.device_id, "device_id")?;
+        let _journal_id = parse_uuid(&operation.aggregate_id, "aggregate_id")?;
         let mut tx = begin_tenant_transaction(&self.pool, &operation.tenant_id).await?;
         if !validation_authorization_is_current(&mut tx, tenant, actor, device).await? {
             let active_device: bool = database(sqlx::query_scalar(
