@@ -1231,6 +1231,32 @@ impl SyncValidationRepository for PgSyncValidationRepository {
         })
     }
 
+    async fn defer_retry(
+        &self,
+        worker_id: &str,
+        operation: &PendingSyncOperation,
+        error_code: &str,
+    ) -> Result<(), RepositoryError> {
+        let tenant = parse_uuid(&operation.tenant_id, "tenant_id")?;
+        let operation_id = parse_uuid(&operation.operation_id, "operation_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, &operation.tenant_id).await?;
+        let safe_code: String = error_code.chars().take(120).collect();
+        let updated = database(sqlx::query(
+            "UPDATE sync_validation_jobs
+             SET state='retryable',
+                 available_at=now() + (LEAST(900, (1 << LEAST(attempts, 10))) * interval '1 second'),
+                 lease_owner=NULL, lease_expires_at=NULL,
+                 last_error_code=$3, updated_at=now()
+             WHERE tenant_id=$1 AND operation_id=$2
+               AND state='leased' AND lease_owner=$4 AND lease_expires_at > now()"
+        ).bind(tenant).bind(operation_id).bind(safe_code).bind(worker_id)
+         .execute(&mut *tx).await)?;
+        if updated.rows_affected() != 1 {
+            return Err(repository_error("validation_lease_lost", "worker cannot defer a lease it no longer owns"));
+        }
+        database(tx.commit().await)
+    }
+
     async fn finalize_operation(
         &self,
         worker_id: &str,
