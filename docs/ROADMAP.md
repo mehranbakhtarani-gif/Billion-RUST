@@ -606,7 +606,18 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [x] افزودن API به `WorkspacePwaRuntime` و export عمومی primitive/vault.
 - [x] افزودن تست حفظ DEK و ciphertext رکورد، رد گذرواژهٔ قبلی، رد passphrase نادرست و جلوگیری از overwrite با expected envelope قدیمی.
 - [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
-- [ ] تست browser-level برای دو تب واقعی که هم‌زمان rewrap را آغاز می‌کنند؛ CAS درون IndexedDB فعلاً لایهٔ اتمیک ذخیره را پوشش می‌دهد.
+- [x] افزودن harness و تست Playwright دو تب واقعی برای آغاز هم‌زمان rewrap، قفل بین‌تبری و اعتبارسنجی اینکه دقیقاً یک passphrase از میان نسخهٔ قدیمی و دو نسخهٔ پیشنهادی envelope نهایی را باز می‌کند؛ نتیجهٔ CI این commit هنوز باید بررسی شود.
 - [ ] بررسی مستقل nonce lifecycle، KDF production parameters و امنیت چرخهٔ گذرواژه پیش از production.
 
 این مرحله primitive، orchestration، تعویض اتمیک envelope در IndexedDB و اتصال runtime را اضافه می‌کند؛ تست مرورگر چندتب واقعی و بررسی امنیتی مستقل هنوز باقی است. UI محصول تغییری نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 37. آزمون رقابت هم‌زمان KEK Rewrap در دو تب واقعی — در انتظار CI
+
+- [x] افزودن harness مرورگری متصل به runtime واقعی PWA، IndexedDB مشترک و BroadcastChannel واقعی.
+- [x] هماهنگ‌کردن شروع دو عملیات rewrap از دو تب با barrier مستقل تست، بدون فرض ترتیب رسیدن رویدادهای آماده‌بودن.
+- [x] بررسی قفل‌شدن هر دو نشست پس از رقابت و اطمینان از اینکه envelope نهایی فقط با یکی از سه گذرواژهٔ قدیمی/جدید قابل بازشدن است.
+- [ ] اجرای PWA CI شامل Chromium و Rust CI روی HEAD جدید و بررسی نتیجهٔ واقعی.
+- [ ] در صورت شکست تست، بررسی لاگ و اصلاح با SHA تازه؛ هیچ نتیجه‌ای پیش از CI موفق اعلام نشود.
+
+این تست رفتار رقابت را در Chromium و با runtime واقعی بررسی می‌کند؛ به‌تنهایی جایگزین آزمون چندمرورگری، tab suspend/crash، quota exhaustion یا بازبینی مستقل رمزنگاری نیست. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
