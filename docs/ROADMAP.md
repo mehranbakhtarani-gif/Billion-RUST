@@ -638,3 +638,19 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 
 
 اعتبارسنجی زیرمرحله ۳۷: PWA CI شماره 53202948818 و Rust CI شماره 53202948784 روی commit کد `06d436449c9042a19be2e11537268fe139027d7a` موفق شدند. سند زیرمرحله ۳۸ و این به‌روزرسانی ROADMAP صرفاً مستنداتی هستند؛ برای commitهای مستنداتی اخیر اجرای CI جدیدی در GitHub گزارش نشده است.
+
+
+## 39. پیاده‌سازی prototype تخصیص‌دهندهٔ پایدار nonce در IndexedDB
+
+- [x] ارتقای schema محلی از نسخهٔ ۲ به ۳ و افزودن object store مستقل `nonce_state`.
+- [x] افزودن namespace درج‌شونده با prefix تصادفی ۳۲ بیتی و شمارندهٔ یکنواخت ۶۴ بیتی.
+- [x] تخصیص اتمیک در تراکنش read-write؛ مقدار nonce فقط پس از commit تراکنش به caller تحویل داده می‌شود.
+- [x] ذخیرهٔ شمارنده به‌شکل decimal string canonical و رد حالت malformed یا exhausted؛ جلوگیری از wraparound.
+- [x] تست دو اتصال مستقل IndexedDB، تخصیص‌های هم‌زمان، یکتایی counter، close/reopen، namespace مفقود، ایجاد تکراری و exhaustion.
+- [ ] اجرای PWA و Rust CI روی commitهای کد و بررسی نتیجهٔ واقعی.
+- [ ] اتصال امن namespace به نسل DEK و AAD احراز هویت‌شده؛ قالب فعلی envelope v1 این metadata را پوشش نمی‌دهد.
+- [ ] اتصال allocator به `encryptRecord()` و مسیر wrapping فقط پس از نسخه‌بندی envelope/record و طراحی مهاجرت سازگار.
+- [ ] تست transaction abort/crash، rollback/restore، budget، مهاجرت و مرورگرهای واقعی.
+- [ ] بازبینی مستقل رمزنگاری و تعیین سقف استفادهٔ مجاز هر DEK.
+
+این allocator فعلاً primitive مستقل است و در مسیر رمزنگاری فعال نشده؛ بنابراین رمزنگاری فعلی همچنان prototype-only است و هیچ ادعای production readiness وجود ندارد. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی مانده است.
