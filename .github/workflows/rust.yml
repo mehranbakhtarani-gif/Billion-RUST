@@ -32,10 +32,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
-          PGPASSWORD=ci_only_password psql \
+          DATABASE_URL=postgres://billion_rust:ci_only_password@127.0.0.1:5432/billion_rust_test \
+            cargo run -p accounting-infrastructure --bin migrate
+          # A second run must be a no-op: SQLx tracks versions and checksums.
+          DATABASE_URL=postgres://billion_rust:ci_only_password@127.0.0.1:5432/billion_rust_test \
+            cargo run -p accounting-infrastructure --bin migrate
+          migration_count=$(PGPASSWORD=ci_only_password psql \
             --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
-            --set=ON_ERROR_STOP=1 \
-            --file=crates/accounting-infrastructure/migrations/0001_initial_accounting_schema.sql
+            --tuples-only --no-align \
+            --command="SELECT count(*) FROM _sqlx_migrations WHERE success")
+          test "$migration_count" -eq 1
           PGPASSWORD=ci_only_password psql \
             --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
             --set=ON_ERROR_STOP=1 \
