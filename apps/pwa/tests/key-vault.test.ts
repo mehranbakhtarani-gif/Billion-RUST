@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createWorkspaceKey, unlockWorkspaceKey, type KdfKeyDeriver } from "../src/key-vault.js";
+import { createWorkspaceKey, rewrapWorkspaceKey, unlockWorkspaceKey, type KdfKeyDeriver } from "../src/key-vault.js";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 
@@ -63,6 +63,60 @@ describe("workspace key lifecycle orchestration", () => {
     await expect(unlockWorkspaceKey(passphrase, context, malformed, countingKdf))
       .rejects.toThrow("malformed DEK envelope");
     expect(calls).toBe(0);
+  });
+
+
+  it("rewraps the same DEK under a new passphrase without changing record encryption", async () => {
+    const currentPassphrase = new TextEncoder().encode("current-passphrase");
+    const nextPassphrase = new TextEncoder().encode("next-passphrase");
+    const created = await createWorkspaceKey(currentPassphrase, context, testKdf);
+    const originalEnvelope = {
+      ...created.envelope,
+      salt: Uint8Array.from(created.envelope.salt),
+      nonce: Uint8Array.from(created.envelope.nonce),
+      ciphertext: created.envelope.ciphertext.slice(0)
+    };
+    const rewrapped = await rewrapWorkspaceKey(
+      currentPassphrase, nextPassphrase, context, created.envelope, testKdf
+    );
+
+    expect(rewrapped.salt).not.toEqual(originalEnvelope.salt);
+    expect(rewrapped.nonce).not.toEqual(originalEnvelope.nonce);
+    expect(new Uint8Array(rewrapped.ciphertext)).not.toEqual(new Uint8Array(originalEnvelope.ciphertext));
+    expect(created.envelope.salt).toEqual(originalEnvelope.salt);
+    expect(created.envelope.nonce).toEqual(originalEnvelope.nonce);
+    expect(new Uint8Array(created.envelope.ciphertext)).toEqual(new Uint8Array(originalEnvelope.ciphertext));
+
+    const restored = await unlockWorkspaceKey(nextPassphrase, context, rewrapped, testKdf);
+    expect(restored.extractable).toBe(false);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode("record-ciphertext-is-not-reencrypted");
+    const recordCiphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, created.key, plaintext);
+    const recovered = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, restored, recordCiphertext);
+    expect(new TextDecoder().decode(recovered)).toBe("record-ciphertext-is-not-reencrypted");
+
+    await expect(unlockWorkspaceKey(currentPassphrase, context, rewrapped, testKdf))
+      .rejects.toThrow("authentication failed");
+    const stillOldKey = await unlockWorkspaceKey(currentPassphrase, context, originalEnvelope, testKdf);
+    const oldKeyRecovered = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv }, stillOldKey, recordCiphertext
+    );
+    expect(new TextDecoder().decode(oldKeyRecovered)).toBe("record-ciphertext-is-not-reencrypted");
+  });
+
+  it("does not rewrap when the current passphrase or workspace context is wrong", async () => {
+    const currentPassphrase = new TextEncoder().encode("current-passphrase");
+    const created = await createWorkspaceKey(currentPassphrase, context, testKdf);
+    await expect(rewrapWorkspaceKey(
+      new TextEncoder().encode("wrong-passphrase"),
+      new TextEncoder().encode("next-passphrase"),
+      context, created.envelope, testKdf
+    )).rejects.toThrow("rewrap authentication failed");
+    await expect(rewrapWorkspaceKey(
+      currentPassphrase,
+      new TextEncoder().encode("next-passphrase"),
+      { ...context, tenantId: "tenant-other" }, created.envelope, testKdf
+    )).rejects.toThrow("rewrap authentication failed");
   });
 
   it("rejects empty or oversized passphrase byte input", async () => {
