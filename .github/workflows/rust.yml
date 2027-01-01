@@ -8,9 +8,31 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: billion_rust
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: billion_rust_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U billion_rust -d billion_rust_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo fmt --all
       - run: cargo test --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Validate PostgreSQL migration
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          PGPASSWORD=ci_only_password psql \
+            --host=127.0.0.1 --username=billion_rust --dbname=billion_rust_test \
+            --set=ON_ERROR_STOP=1 \
+            --file=crates/accounting-infrastructure/migrations/0001_initial_accounting_schema.sql
