@@ -38,9 +38,12 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     assert_eq!(before.len(), 1, "only the pre-existing posted fixture is visible");
 
     let commands = JournalCommands::new(store.clone(), store.clone(), PostingPolicy::default());
-    let posted = commands.post_draft(&context, VALID_DRAFT_ID).await.unwrap();
+    let posted = commands.post_draft(&context, VALID_DRAFT_ID, "integration-key-valid").await.unwrap();
     assert_eq!(posted.status, "posted");
     assert_eq!(posted.line_count, 2);
+    let replayed = commands.post_draft(&context, VALID_DRAFT_ID, "integration-key-valid").await.unwrap();
+    assert_eq!(replayed, posted, "same key and request must replay the exact original result");
+    assert!(matches!(commands.post_draft(&context, INVALID_DRAFT_ID, "integration-key-valid").await, Err(accounting_application::queries::ApplicationError::IdempotencyKeyConflict)), "same key with a different journal must conflict");
 
     let after = store
         .load_ledger_records(&context, through, false)
@@ -49,7 +52,7 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     assert_eq!(after.len(), 2);
     assert!(after.iter().any(|record| record.journal.id == VALID_DRAFT_ID));
 
-    let invalid = commands.post_draft(&context, INVALID_DRAFT_ID).await;
+    let invalid = commands.post_draft(&context, INVALID_DRAFT_ID, "integration-key-invalid").await;
     assert!(invalid.is_err(), "unbalanced journal must not be posted");
     let invalid_id = Uuid::parse_str(INVALID_DRAFT_ID).unwrap();
     let status: String = sqlx::query(
