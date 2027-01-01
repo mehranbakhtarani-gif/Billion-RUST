@@ -16,7 +16,7 @@ Last updated: 2027-01-01
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
 | Application layer / use cases | Implemented; CI passed | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
-| Infrastructure / PostgreSQL adapter | Initial adapter implemented; CI validation pending | SQLx tenant-scoped reads, party directory, permission checks and atomic journal posting; API/Axum and adapter integration tests remain |
+| Infrastructure / PostgreSQL adapter | Implemented; PostgreSQL 17 CI integration test passed | SQLx tenant-scoped reads, party directory, locked permission checks, atomic posting/audit and rollback of invalid journal |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
 
@@ -46,7 +46,7 @@ Last updated: 2027-01-01
 - Every adapter transaction sets transaction-local `app.tenant_id`; IDs are validated as UUIDs and numeric amounts are decoded from text into exact `i128` values.
 - Posting re-checks `journal.post` inside the transaction, locks the journal and its lines, locks chart accounts and fiscal period, then writes posted state and an append-only audit event in the same transaction.
 - Schema now explicitly stores `entry_kind`, accepts all Domain currency codes including `USDT`, limits scale to 0–9, and checks fiscal year against Jalali date.
-- Remaining before production: idempotency-key contract/persistence, comprehensive SQLx integration tests, migration versioning and restricted runtime-role grants. No production seed data was added.
+- Remaining before production: idempotency-key contract/persistence, restricted runtime-role integration tests, connection-pool tenant-context reset tests, numeric boundary tests, migration versioning and production runtime-role grants. No production seed data was added.
 
 ## Journal posting command boundary
 
