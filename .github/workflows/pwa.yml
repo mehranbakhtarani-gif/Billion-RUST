@@ -5,10 +5,12 @@ on:
     branches: [feat/accounting-domain-kernel]
     paths:
       - "apps/pwa/**"
+      - "crates/accounting-kdf/**"
       - ".github/workflows/pwa.yml"
   pull_request:
     paths:
       - "apps/pwa/**"
+      - "crates/accounting-kdf/**"
       - ".github/workflows/pwa.yml"
 
 permissions:
@@ -22,9 +24,25 @@ jobs:
         working-directory: apps/pwa
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build browser KDF module
+        working-directory: .
+        run: |
+          cargo build -p accounting-kdf --target wasm32-unknown-unknown --release
+          cargo install wasm-bindgen-cli --version 0.2.132 --locked
+          mkdir -p apps/pwa/src/generated
+          wasm-bindgen target/wasm32-unknown-unknown/release/accounting_kdf.wasm \
+            --target web --out-dir apps/pwa/src/generated
+          test -s apps/pwa/src/generated/accounting_kdf.js
+          test -s apps/pwa/src/generated/accounting_kdf_bg.wasm
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: apps/pwa/package-lock.json
       - run: npm install --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - run: npm run build
