@@ -2,10 +2,9 @@
 use std::str::FromStr;
 
 use accounting_application::{
-    context::AuthenticatedContext,
     offline::{
         LocalAccountingStore, LocalCommitState, LocalOperationEnvelope, LocalOutboxItem,
-        LocalStoreError, PulledRecord, SyncDisposition, SyncPullPage, SyncPushResult,
+        LocalStoreError, SyncDisposition, SyncPullPage, SyncPushResult,
     },
 };
 use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, Row, SqlitePool};
