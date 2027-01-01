@@ -236,7 +236,13 @@ export class IndexedDbLocalStore {
 
       request.onsuccess = () => {
         const current = request.result?.envelope;
-        if (!current || !equalKeyEnvelopes(current, expected)) return;
+        if (!current) return;
+        try {
+          validateWrappedDekEnvelope(current);
+        } catch {
+          return;
+        }
+        if (!equalKeyEnvelopes(current, expected)) return;
         try {
           store.put({ envelopeId, envelope: replacement } satisfies StoredKeyEnvelope);
           replaced = true;
