@@ -1294,6 +1294,12 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                     };
                 } else {
                     let journal_id = parse_uuid(&journal.id, "journal_id")?;
+                    database(acquire_advisory_lock(
+                        &mut tx,
+                        "document-number",
+                        tenant,
+                        &format!("{}:{}", journal.date.year, journal.document_number),
+                    ).await)?;
                     let duplicate: bool = database(sqlx::query_scalar(
                         "SELECT EXISTS (
                             SELECT 1 FROM journal_entries
