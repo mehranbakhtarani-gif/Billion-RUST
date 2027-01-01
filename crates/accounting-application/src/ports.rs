@@ -27,3 +27,9 @@ pub trait AccountingReadRepository {
     fn load_chart_of_accounts(&self) -> Result<ChartOfAccounts, RepositoryError>;
     fn load_ledger_records(&self, through_date: JalaliDate, include_drafts: bool) -> Result<Vec<LedgerRecord>, RepositoryError>;
 }
+
+
+/// Read-only access to the authoritative party catalogue. Implemented by Infrastructure.
+pub trait PartyDirectoryReadRepository {
+    fn load_known_party_ids(&self) -> Result<Vec<String>, RepositoryError>;
+}
