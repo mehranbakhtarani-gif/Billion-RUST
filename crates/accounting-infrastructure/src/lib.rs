@@ -608,20 +608,41 @@ impl SyncIngressRepository for PgAccountingStore {
             .map_err(|_| repository_error("invalid_device_signature", "device signature verification failed"))?;
 
         if let Some(row) = database(sqlx::query(
-            "SELECT o.payload_hash, o.server_sequence, r.disposition, r.response_body
+            "SELECT o.payload_hash, o.server_sequence, o.device_id::text AS device_id,
+                    o.actor_user_id::text AS actor_user_id, o.aggregate_type, o.aggregate_id,
+                    o.aggregate_revision, o.device_sequence, o.schema_version,
+                    floor(extract(epoch from o.created_at_device)*1000)::bigint AS created_at_device_ms,
+                    o.encrypted_payload, o.device_signature, o.dependencies,
+                    r.disposition, r.response_body
              FROM sync_operations o
              LEFT JOIN sync_operation_results r ON r.tenant_id=o.tenant_id AND r.operation_id=o.operation_id
              WHERE o.tenant_id=$1 AND o.operation_id=$2"
         ).bind(tenant).bind(operation_id).fetch_optional(&mut *tx).await)? {
             let stored_hash: Vec<u8> = database(row.try_get("payload_hash"))?;
-            if stored_hash != operation.payload_hash {
+            let stored_dependencies: serde_json::Value = database(row.try_get("dependencies"))?;
+            let expected_dependencies = serde_json::to_value(&operation.dependencies)
+                .map_err(|_| repository_error("invalid_dependencies", "dependencies could not be serialized"))?;
+            let same_envelope =
+                stored_hash == operation.payload_hash
+                && database(row.try_get::<String, _>("device_id"))? == operation.device_id
+                && database(row.try_get::<String, _>("actor_user_id"))? == operation.actor_id
+                && database(row.try_get::<String, _>("aggregate_type"))? == operation.aggregate_type
+                && database(row.try_get::<String, _>("aggregate_id"))? == operation.aggregate_id
+                && database(row.try_get::<i64, _>("aggregate_revision"))? == operation.aggregate_revision as i64
+                && database(row.try_get::<i64, _>("device_sequence"))? == operation.device_sequence as i64
+                && database(row.try_get::<i32, _>("schema_version"))? == operation.schema_version as i32
+                && database(row.try_get::<i64, _>("created_at_device_ms"))? == operation.created_at_unix_ms as i64
+                && database(row.try_get::<Vec<u8>, _>("encrypted_payload"))? == operation.encrypted_payload
+                && database(row.try_get::<Vec<u8>, _>("device_signature"))? == operation.device_signature
+                && stored_dependencies == expected_dependencies;
+            if !same_envelope {
                 database(tx.rollback().await)?;
                 return Ok(SyncPushResult {
                     operation_id: operation.operation_id.clone(),
                     payload_hash: operation.payload_hash,
                     disposition: SyncDisposition::Conflict {
-                        code: "operation_id_payload_mismatch".into(),
-                        message: "operation ID was previously used with a different payload".into(),
+                        code: "operation_id_envelope_mismatch".into(),
+                        message: "operation ID was previously used with a different envelope".into(),
                     },
                 });
             }
