@@ -235,6 +235,8 @@ where
                         ValidationAttemptError::Rejected("sync_authorization_revoked".into()),
                     "invalid_identifier" =>
                         ValidationAttemptError::Rejected("invalid_journal_identifier".into()),
+                    "dependency_failed" =>
+                        ValidationAttemptError::Rejected("sync_dependency_not_accepted".into()),
                     code => ValidationAttemptError::Retryable(code.to_owned()),
                 }
             })?;
