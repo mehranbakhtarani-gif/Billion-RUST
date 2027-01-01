@@ -106,7 +106,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::BTreeSet, sync::Arc};
+    use std::collections::BTreeSet;
     use crate::context::AuthenticatedContext;
 
     struct FakeRepository(Option<OfflineGrantClaims>);
@@ -168,6 +168,5 @@ mod tests {
         assert_eq!(denied.issue(&context, "device-1", 3_600).await, Err(OfflineGrantCommandError::Forbidden));
         let commands = OfflineGrantCommands::new(FakeRepository(Some(claims())), FakeSigner);
         assert_eq!(commands.issue(&context, "device-1", MAX_GRANT_LIFETIME_SECONDS + 1).await, Err(OfflineGrantCommandError::InvalidRequest));
-        let _ = Arc::new(commands);
     }
 }
