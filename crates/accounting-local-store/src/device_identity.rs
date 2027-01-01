@@ -1,6 +1,6 @@
 //! Device-bound Ed25519 signatures for immutable local operations.
 use ed25519_dalek::{Signer, SigningKey, Signature, VerifyingKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -22,7 +22,11 @@ pub struct DeviceSigningIdentity {
 }
 
 impl DeviceSigningIdentity {
-    pub fn generate() -> Self { Self { signing_key: SigningKey::generate(&mut OsRng) } }
+    pub fn generate() -> Self {
+        let mut secret = [0u8; 32];
+        OsRng.fill_bytes(&mut secret);
+        Self::from_secret_bytes(secret)
+    }
 
     pub fn from_secret_bytes(bytes: [u8; 32]) -> Self {
         Self { signing_key: SigningKey::from_bytes(&bytes) }
