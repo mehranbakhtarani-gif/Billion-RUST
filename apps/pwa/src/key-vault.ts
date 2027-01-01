@@ -46,3 +46,26 @@ export async function unlockWorkspaceKey(
   const kek = await kdf.deriveKey(passphrase, envelope.salt);
   return unwrapDek(kek, context, envelope, cryptoProvider);
 }
+
+
+/** Changes the passphrase-derived KEK without changing the underlying DEK. */
+export async function rewrapWorkspaceKey(
+  currentPassphrase: Uint8Array,
+  newPassphrase: Uint8Array,
+  context: KeyEnvelopeContext,
+  envelope: WrappedDekEnvelope,
+  kdf: KdfKeyDeriver,
+  cryptoProvider: Crypto = globalThis.crypto
+): Promise<WrappedDekEnvelope> {
+  validatePassphraseBytes(currentPassphrase);
+  validatePassphraseBytes(newPassphrase);
+  validateWrappedDekEnvelope(envelope);
+
+  const oldKek = await kdf.deriveKey(currentPassphrase, envelope.salt);
+  const newSalt = cryptoProvider.getRandomValues(new Uint8Array(16));
+  if (newSalt.every((value, index) => value === envelope.salt[index])) {
+    newSalt[0] = newSalt[0]! ^ 1;
+  }
+  const newKek = await kdf.deriveKey(newPassphrase, newSalt);
+  return rewrapWrappedDek(oldKek, newKek, context, envelope, newSalt, cryptoProvider);
+}
