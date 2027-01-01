@@ -755,6 +755,9 @@ impl SyncIngressRepository for PgAccountingStore {
              (tenant_id, operation_id, disposition, response_code, response_body)
              VALUES ($1,$2,'pending_validation','awaiting_domain_validation',jsonb_build_object('server_sequence',$3::bigint))"
         ).bind(tenant).bind(operation_id).bind(sequence).execute(&mut *tx).await)?;
+        database(sqlx::query(
+            "INSERT INTO sync_validation_jobs (tenant_id, operation_id) VALUES ($1, $2)"
+        ).bind(tenant).bind(operation_id).execute(&mut *tx).await)?;
         append_audit_event(
             &mut tx,
             AuditEvent {
