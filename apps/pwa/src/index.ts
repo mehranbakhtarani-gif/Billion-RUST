@@ -8,7 +8,9 @@ export {
 } from "./indexeddb.js";
 
 export { KdfWorkerClient } from "./kdf-worker-client.js";
+export { createKdfWorkerClient } from "./kdf-worker-factory.js";
 export {
+  isKdfDeriveRequest,
   isKdfWorkerResponse,
   type KdfDeriveRequest,
   type KdfWorkerResponse
