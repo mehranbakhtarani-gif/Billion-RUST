@@ -34,6 +34,78 @@ pub trait TenantDataKeyUnwrapper: Send + Sync {
     ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError>;
 }
 
+
+/// Provider-specific KMS/HSM adapter contract. Implementations must use the
+/// supplied tenant/key ID as authenticated encryption context and audit unwraps.
+#[async_trait]
+pub trait KmsKeyUnwrapper: Send + Sync {
+    async fn unwrap_wrapped_key(
+        &self,
+        tenant_id: &str,
+        key_id: &str,
+        kms_key_reference: &str,
+        wrapped_data_key: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError>;
+}
+
+/// Reads only KMS-wrapped tenant key metadata under the validation worker's
+/// RLS-scoped database role, then delegates the cryptographic unwrap to a KMS adapter.
+#[derive(Clone)]
+pub struct PgTenantDataKeyUnwrapper<K> {
+    pool: sqlx::PgPool,
+    kms: K,
+}
+
+impl<K> PgTenantDataKeyUnwrapper<K> {
+    pub fn new(pool: sqlx::PgPool, kms: K) -> Self { Self { pool, kms } }
+}
+
+#[async_trait]
+impl<K> TenantDataKeyUnwrapper for PgTenantDataKeyUnwrapper<K>
+where
+    K: KmsKeyUnwrapper,
+{
+    async fn unwrap_tenant_data_key(
+        &self,
+        tenant_id: &str,
+        key_id: &str,
+    ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError> {
+        let tenant = uuid::Uuid::parse_str(tenant_id)
+            .map_err(|_| TenantKeyUnwrapError::AccessDenied)?;
+        let mut tx = self.pool.begin().await
+            .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(tenant.to_string())
+            .execute(&mut *tx).await
+            .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        let row = sqlx::query(
+            "SELECT kms_key_reference, wrapped_data_key, status
+             FROM tenant_data_keys
+             WHERE tenant_id=$1 AND key_id=$2"
+        ).bind(tenant).bind(key_id)
+         .fetch_optional(&mut *tx).await
+         .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        let Some(row) = row else {
+            tx.rollback().await.map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+            return Err(TenantKeyUnwrapError::KeyNotFound);
+        };
+        use sqlx::Row;
+        let kms_key_reference: String = row.try_get("kms_key_reference")
+            .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        let wrapped_data_key: Vec<u8> = row.try_get("wrapped_data_key")
+            .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        let status: String = row.try_get("status")
+            .map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        tx.commit().await.map_err(|_| TenantKeyUnwrapError::ProviderUnavailable)?;
+        if status != "active" && status != "retiring" {
+            return Err(TenantKeyUnwrapError::KeyNotFound);
+        }
+        self.kms.unwrap_wrapped_key(
+            tenant_id, key_id, &kms_key_reference, &wrapped_data_key,
+        ).await
+    }
+}
+
 pub struct KmsBackedTenantPayloadDecryptor<K> {
     keys: K,
 }
