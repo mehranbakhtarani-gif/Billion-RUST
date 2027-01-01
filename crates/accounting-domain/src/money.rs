@@ -29,20 +29,73 @@ impl Money {
         if scale>Self::MAX_SCALE{return Err(MoneyError::ScaleTooLarge(scale))}
         Ok(Self{units,currency,scale})
     }
-    pub fn parse(raw:&str,currency:Currency,scale:u8)->Result<Self,MoneyError>{
-        if scale>Self::MAX_SCALE{return Err(MoneyError::ScaleTooLarge(scale))}
-        let s=raw.trim(); if s.is_empty(){return Err(MoneyError::InvalidAmount(s.into()))}
-        let (negative,body)=if let Some(v)=s.strip_prefix('-'){(true,v)}else if let Some(v)=s.strip_prefix('+'){(false,v)}else{(false,s)};
-        let mut p=body.split('.'); let whole=p.next().unwrap_or(""); let frac=p.next().unwrap_or("");
-        if p.next().is_some()||whole.is_empty()||!whole.bytes().all(|b|b.is_ascii_digit())||!frac.bytes().all(|b|b.is_ascii_digit()){return Err(MoneyError::InvalidAmount(s.into()))}
-        if frac.len()>scale as usize{return Err(MoneyError::ExcessPrecision{supplied:frac.len(),scale})}
-        let factor=10_i128.checked_pow(scale as u32).ok_or(MoneyError::Overflow)?;
-        let w=whole.parse::<i128>().map_err(|_|MoneyError::Overflow)?;
-        let padded=format!("{:0<width$}",frac,width=scale as usize);
-        let f=if padded.is_empty(){0}else{padded.parse::<i128>().map_err(|_|MoneyError::Overflow)?};
-        let magnitude=w.checked_mul(factor).and_then(|v|v.checked_add(f)).ok_or(MoneyError::Overflow)?;
-        let units=if negative{magnitude.checked_neg().ok_or(MoneyError::Overflow)?}else{magnitude};
-        Ok(Self{units,currency,scale})
+    pub fn parse(raw: &str, currency: Currency, scale: u8) -> Result<Self, MoneyError> {
+        if scale > Self::MAX_SCALE {
+            return Err(MoneyError::ScaleTooLarge(scale));
+        }
+        let value = raw.trim();
+        if value.is_empty() {
+            return Err(MoneyError::InvalidAmount(value.into()));
+        }
+        let (negative, body) = if let Some(value) = value.strip_prefix('-') {
+            (true, value)
+        } else if let Some(value) = value.strip_prefix('+') {
+            (false, value)
+        } else {
+            (false, value)
+        };
+        let mut parts = body.split('.');
+        let whole = parts.next().unwrap_or("");
+        let fraction = parts.next().unwrap_or("");
+        if parts.next().is_some()
+            || whole.is_empty()
+            || !whole.bytes().all(|byte| byte.is_ascii_digit())
+            || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(MoneyError::InvalidAmount(value.into()));
+        }
+        if fraction.len() > scale as usize {
+            return Err(MoneyError::ExcessPrecision {
+                supplied: fraction.len(),
+                scale,
+            });
+        }
+
+        // Parse the magnitude as u128 so the negative boundary can represent
+        // abs(i128::MIN), which is one greater than i128::MAX.
+        let factor = 10_u128
+            .checked_pow(scale as u32)
+            .ok_or(MoneyError::Overflow)?;
+        let whole = whole.parse::<u128>().map_err(|_| MoneyError::Overflow)?;
+        let padded_fraction = format!("{fraction:0<width$}", width = scale as usize);
+        let fraction = if padded_fraction.is_empty() {
+            0
+        } else {
+            padded_fraction
+                .parse::<u128>()
+                .map_err(|_| MoneyError::Overflow)?
+        };
+        let magnitude = whole
+            .checked_mul(factor)
+            .and_then(|amount| amount.checked_add(fraction))
+            .ok_or(MoneyError::Overflow)?;
+
+        let units = if negative {
+            let min_magnitude = (i128::MAX as u128) + 1;
+            if magnitude == min_magnitude {
+                i128::MIN
+            } else {
+                let signed = i128::try_from(magnitude).map_err(|_| MoneyError::Overflow)?;
+                -signed
+            }
+        } else {
+            i128::try_from(magnitude).map_err(|_| MoneyError::Overflow)?
+        };
+        Ok(Self {
+            units,
+            currency,
+            scale,
+        })
     }
     pub const fn units(self)->i128{self.units}
     pub const fn currency(self)->Currency{self.currency}
@@ -67,5 +120,23 @@ impl fmt::Display for Money {
  #[test]fn exact_decimal(){let m=Money::parse("1234.56",Currency::Usd,2).unwrap();assert_eq!(m.units(),123456);assert_eq!(m.to_string(),"1234.56 USD");}
  #[test]fn rejects_float_and_excess_scale(){assert!(Money::parse("NaN",Currency::Usd,2).is_err());assert!(matches!(Money::parse("1.234",Currency::Usd,2),Err(MoneyError::ExcessPrecision{..})));}
  #[test]fn checked_arithmetic_and_currency(){let a=Money::parse("10.00",Currency::Usd,2).unwrap();let b=Money::parse("2.50",Currency::Usd,2).unwrap();assert_eq!(a.checked_sub(b).unwrap().units(),750);assert_eq!(a.checked_add(Money::zero(Currency::Eur)).unwrap_err(),MoneyError::CurrencyMismatch);}
+ #[test]
+ fn parses_both_i128_boundaries_exactly() {
+     let max = Money::parse("170141183460469231731687303715884105727", Currency::Irr, 0).unwrap();
+     let min = Money::parse("-170141183460469231731687303715884105728", Currency::Irr, 0).unwrap();
+     assert_eq!(max.units(), i128::MAX);
+     assert_eq!(min.units(), i128::MIN);
+ }
+ #[test]
+ fn rejects_values_outside_i128_boundaries() {
+     assert_eq!(
+         Money::parse("170141183460469231731687303715884105728", Currency::Irr, 0).unwrap_err(),
+         MoneyError::Overflow
+     );
+     assert_eq!(
+         Money::parse("-170141183460469231731687303715884105729", Currency::Irr, 0).unwrap_err(),
+         MoneyError::Overflow
+     );
+ }
  #[test]fn displays_minimum_i128_without_overflow(){let m=Money::new(i128::MIN,Currency::Irr,0).unwrap();assert_eq!(m.to_string(),"-170141183460469231731687303715884105728 IRR");}
 }
