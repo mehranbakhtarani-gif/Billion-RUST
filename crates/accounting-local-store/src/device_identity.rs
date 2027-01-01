@@ -1,8 +1,6 @@
 //! Device-bound Ed25519 signatures for immutable local operations.
 use ed25519_dalek::{Signer, SigningKey, Signature, VerifyingKey};
 use rand_core::{OsRng, RngCore};
-use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use accounting_application::offline::LocalOperationEnvelope;
 use crate::cipher::LocalPayloadCipher;
@@ -35,7 +33,7 @@ impl DeviceSigningIdentity {
     pub fn public_key_bytes(&self) -> [u8; 32] { self.signing_key.verifying_key().to_bytes() }
 
     pub fn sign_operation(&self, operation: &mut LocalOperationEnvelope) -> Result<(), DeviceIdentityError> {
-        let bytes = signing_bytes(operation)?;
+        let bytes = operation.signing_bytes().map_err(|_| DeviceIdentityError::SerializationFailed)?;
         operation.device_signature = self.signing_key.sign(&bytes).to_bytes().to_vec();
         Ok(())
     }
@@ -48,7 +46,8 @@ impl DeviceSigningIdentity {
         let key = VerifyingKey::from_bytes(public_key).map_err(|_| DeviceIdentityError::InvalidSecret)?;
         let signature = Signature::from_slice(&operation.device_signature)
             .map_err(|_| DeviceIdentityError::InvalidSignature)?;
-        key.verify_strict(&signing_bytes(operation)?, &signature)
+        let bytes = operation.signing_bytes().map_err(|_| DeviceIdentityError::SerializationFailed)?;
+        key.verify_strict(&bytes, &signature)
             .map_err(|_| DeviceIdentityError::InvalidSignature)
     }
 
@@ -75,42 +74,6 @@ impl DeviceSigningIdentity {
         let bytes: [u8; 32] = plaintext.try_into().map_err(|_| DeviceIdentityError::InvalidSecret)?;
         Ok(Self::from_secret_bytes(bytes))
     }
-}
-
-#[derive(Serialize)]
-struct SigningClaims<'a> {
-    tenant_id: &'a str,
-    actor_id: &'a str,
-    device_id: &'a str,
-    operation_id: &'a str,
-    aggregate_type: &'a str,
-    aggregate_id: &'a str,
-    aggregate_revision: u64,
-    device_sequence: u64,
-    schema_version: u32,
-    created_at_unix_ms: u64,
-    payload_hash: &'a [u8; 32],
-    encrypted_payload_sha256: Vec<u8>,
-    dependencies: &'a [String],
-}
-
-fn signing_bytes(operation: &LocalOperationEnvelope) -> Result<Vec<u8>, DeviceIdentityError> {
-    let encrypted_payload_sha256 = Sha256::digest(&operation.encrypted_payload).to_vec();
-    serde_json::to_vec(&SigningClaims {
-        tenant_id: &operation.tenant_id,
-        actor_id: &operation.actor_id,
-        device_id: &operation.device_id,
-        operation_id: &operation.operation_id,
-        aggregate_type: &operation.aggregate_type,
-        aggregate_id: &operation.aggregate_id,
-        aggregate_revision: operation.aggregate_revision,
-        device_sequence: operation.device_sequence,
-        schema_version: operation.schema_version,
-        created_at_unix_ms: operation.created_at_unix_ms,
-        payload_hash: &operation.payload_hash,
-        encrypted_payload_sha256,
-        dependencies: &operation.dependencies,
-    }).map_err(|_| DeviceIdentityError::SerializationFailed)
 }
 
 #[cfg(test)]
