@@ -230,10 +230,12 @@ where
             .map_err(|code| ValidationAttemptError::Rejected(code.into()))?;
         let authoritative = self.repository.load_authoritative_context(operation, journal.date.year).await
             .map_err(|error| {
-                if error.code == "forbidden" || error.code == "device_revoked" || error.code == "invalid_identifier" {
-                    ValidationAttemptError::Rejected("sync_authorization_revoked".into())
-                } else {
-                    ValidationAttemptError::Retryable(error.code.to_owned())
+                match error.code {
+                    "forbidden" | "device_revoked" =>
+                        ValidationAttemptError::Rejected("sync_authorization_revoked".into()),
+                    "invalid_identifier" =>
+                        ValidationAttemptError::Rejected("invalid_journal_identifier".into()),
+                    code => ValidationAttemptError::Retryable(code.to_owned()),
                 }
             })?;
         for line in &journal.lines {
