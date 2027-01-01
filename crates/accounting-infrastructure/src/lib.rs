@@ -704,6 +704,7 @@ impl SyncIngressRepository for PgAccountingStore {
               aggregate_revision, device_sequence, schema_version, created_at_device,
               payload_hash, encrypted_payload, device_signature, dependencies)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10 / 1000.0),$11,$12,$13,$14)
+             ON CONFLICT DO NOTHING
              RETURNING server_sequence"
         ).bind(tenant).bind(operation_id).bind(device).bind(actor)
          .bind(&operation.aggregate_type).bind(&operation.aggregate_id)
@@ -711,7 +712,31 @@ impl SyncIngressRepository for PgAccountingStore {
          .bind(operation.schema_version as i32).bind(operation.created_at_unix_ms as f64)
          .bind(operation.payload_hash.as_slice()).bind(&operation.encrypted_payload)
          .bind(&operation.device_signature).bind(dependencies)
-         .fetch_one(&mut *tx).await)?;
+         .fetch_optional(&mut *tx).await)?;
+        let sequence = match sequence {
+            Some(value) => value,
+            None => {
+                let operation_raced: bool = database(sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM sync_operations WHERE tenant_id=$1 AND operation_id=$2)"
+                ).bind(tenant).bind(operation_id).fetch_one(&mut *tx).await)?;
+                database(tx.rollback().await)?;
+                if operation_raced {
+                    return Ok(SyncPushResult {
+                        operation_id: operation.operation_id.clone(),
+                        payload_hash: operation.payload_hash,
+                        disposition: SyncDisposition::Retryable { code: "idempotency_race_retry".into() },
+                    });
+                }
+                return Ok(SyncPushResult {
+                    operation_id: operation.operation_id.clone(),
+                    payload_hash: operation.payload_hash,
+                    disposition: SyncDisposition::Conflict {
+                        code: "device_sequence_reused".into(),
+                        message: "device sequence is already assigned to another operation".into(),
+                    },
+                });
+            }
+        };
         database(sqlx::query(
             "INSERT INTO sync_operation_results
              (tenant_id, operation_id, disposition, response_code, response_body)
