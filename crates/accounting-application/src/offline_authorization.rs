@@ -104,6 +104,8 @@ mod tests {
         assert!(verified.permits("journal.create_draft", "journal.local_commit.v1"));
         assert!(!verified.permits("journal.post", "journal.local_commit.v1"));
         assert!(!verified.permits("journal.create_draft", "tenant.close_period.v1"));
+        assert!(verified.permits_data_scope("accounting.read"));
+        assert!(!verified.permits_data_scope("payroll.write"));
     }
 
     #[test]
