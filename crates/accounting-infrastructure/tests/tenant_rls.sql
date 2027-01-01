@@ -4,14 +4,45 @@ INSERT INTO tenants (id, legal_name, status) VALUES
 ('00000000-0000-0000-0000-0000000000a1', 'CI tenant A', 'active'),
 ('00000000-0000-0000-0000-0000000000b2', 'CI tenant B', 'active');
 
-CREATE ROLE billion_runtime_test NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+-- A real LOGIN role is used by the SQLx adapter tests. It is deliberately
+-- not the schema owner and has no elevated PostgreSQL attributes.
+CREATE ROLE billion_runtime_test LOGIN PASSWORD 'ci_runtime_only'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT CONNECT ON DATABASE billion_rust_test TO billion_runtime_test;
 GRANT USAGE ON SCHEMA public TO billion_runtime_test;
-GRANT SELECT, INSERT ON tenants TO billion_runtime_test;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO billion_runtime_test;
+GRANT INSERT ON tenants TO billion_runtime_test;
+GRANT UPDATE (status, posted_by, posted_at, updated_at, version)
+    ON journal_entries TO billion_runtime_test;
+GRANT INSERT ON audit_events TO billion_runtime_test;
+GRANT INSERT, UPDATE ON command_idempotency TO billion_runtime_test;
+
+DO $
+DECLARE
+    is_superuser BOOLEAN;
+    bypasses_rls BOOLEAN;
+    can_create_roles BOOLEAN;
+    can_create_databases BOOLEAN;
+    owns_relations BOOLEAN;
+BEGIN
+    SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+      INTO is_superuser, bypasses_rls, can_create_roles, can_create_databases
+      FROM pg_roles WHERE rolname = 'billion_runtime_test';
+    SELECT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_roles r ON r.oid = c.relowner
+        WHERE r.rolname = 'billion_runtime_test'
+    ) INTO owns_relations;
+    IF is_superuser OR bypasses_rls OR can_create_roles OR can_create_databases OR owns_relations THEN
+        RAISE EXCEPTION 'runtime role has forbidden PostgreSQL privileges or owns relations';
+    END IF;
+END;
+$;
 
 SET ROLE billion_runtime_test;
 SET app.tenant_id = '00000000-0000-0000-0000-0000000000a1';
 
-DO $$
+DO $
 DECLARE visible_count INTEGER;
 BEGIN
     SELECT count(*) INTO visible_count FROM tenants;
@@ -19,20 +50,29 @@ BEGIN
         RAISE EXCEPTION 'tenant A should see exactly one tenant row, saw %', visible_count;
     END IF;
 
+    SELECT count(*) INTO visible_count FROM accounts;
+    IF visible_count <> 0 THEN
+        RAISE EXCEPTION 'tenant A should not see unseeded accounts at this point';
+    END IF;
+
     BEGIN
         INSERT INTO tenants (id, legal_name, status)
-        VALUES ('00000000-0000-0000-0000-0000000000c3', 'Cross-tenant insert', 'active');
+        VALUES ('00000000-0000-0000-0000-0000000000b2', 'Cross-tenant insert', 'active');
         RAISE EXCEPTION 'cross-tenant insert unexpectedly succeeded';
     EXCEPTION WHEN insufficient_privilege THEN
         NULL; -- Expected: RLS WITH CHECK rejects tenant B / unscoped insert.
     END;
+
+    PERFORM set_config('app.tenant_id', '00000000-0000-0000-0000-0000000000b2', true);
+    SELECT count(*) INTO visible_count FROM tenants;
+    IF visible_count <> 1 THEN
+        RAISE EXCEPTION 'tenant B should see only its own tenant row, saw %', visible_count;
+    END IF;
 END;
-$$;
+$;
 
 RESET ROLE;
 RESET app.tenant_id;
-DROP OWNED BY billion_runtime_test;
-DROP ROLE billion_runtime_test;
 
 -- Ensure every tenant-owned relation has RLS enabled and an isolation policy.
 DO $$
