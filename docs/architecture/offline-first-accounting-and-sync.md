@@ -161,3 +161,11 @@ Still required before these three layers can be declared complete:
 - Full crash-recovery, prolonged-offline, device-loss, authorization-expiry, replay/tamper, cross-tenant isolation, and multi-device concurrency test coverage.
 
 The first implementation slice is a foundation, not a declaration that all offline and sync behavior is production-complete. Existing Hesab2 capabilities remain in the parity inventory until each has source-backed behavioral tests and a corresponding target implementation.
+
+### Device identity and key lifecycle
+
+Each enrolled device uses a random UUID and an Ed25519 signing keypair. The private key is encrypted under the tenant workspace DEK with AES-256-GCM and tenant/device-bound associated data; the server stores only the public key. Every immutable operation envelope is signed over its tenant, actor, device, operation and aggregate identifiers, revision, device sequence, schema version, timestamp, payload hash, encrypted-payload digest and dependency list. The receiver must verify the signature against the enrolled, non-revoked device key before accepting an envelope.
+
+The tenant workspace DEK is generated with a cryptographically secure random source. Per-device copies are wrapped using Argon2id-derived AES-256-GCM keys, with a random salt and nonce and a tenant/device binding. Persian and Arabic decimal digits are normalized in passcodes; insecure crypto fallbacks are forbidden. The current code provides key generation, wrapping, unwrapping and device-key sealing primitives. Production platform keystore integration, enrollment challenge endpoints, revocation endpoints, recovery-key workflow and key rotation are not yet complete.
+
+Offline grants are signed by the server with Ed25519. The issuer caps grant lifetime and must derive permissions and data scopes from current server-side membership. A device verifies the signature, tenant/actor/device binding, command allowlist and validity interval before protected offline mutations. Reconnection always revalidates current membership, device status and permissions.
