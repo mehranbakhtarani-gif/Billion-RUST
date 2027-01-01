@@ -344,3 +344,18 @@
 - [x] CI از `cargo check` به build واقعی release برای `wasm32-unknown-unknown` ارتقا یافت، اندازهٔ خام و gzip را گزارش می‌کند و فایل WASM را به‌عنوان artifact نگه می‌دارد.
 - [ ] اجرای مرورگری واقعی از طریق glue تولیدشدهٔ wasm-bindgen، Web Worker و تست round-trip با WebCrypto هنوز انجام نشده است؛ در حال حاضر artifact فقط در CI ساخته می‌شود و در PWA bundle/runtime ادغام نشده است.
 - [ ] اندازه و latency روی دستگاه‌های موبایل واقعی هنوز اندازه‌گیری نشده است.
+
+
+## 17. مرز ارتباطی KDF در Web Worker — 2027-01-01
+
+- [x] افزودن قرارداد پیام typed برای درخواست Argon2id و پاسخ موفق/ناموفق در `apps/pwa/src/kdf-worker-protocol.ts`.
+- [x] افزودن `KdfWorkerClient` با انتقال کپی‌های مستقل password/salt، اعتبارسنجی خروجی ۳۲ بایتی، مدیریت خطا و رد درخواست‌های درحال‌انتظار هنگام بسته‌شدن Worker.
+- [x] افزودن تست‌های واحد برای انتقال buffer، حفظ buffer caller، اعتبارسنجی ورودی/پاسخ و خطا/بسته‌شدن Worker.
+- [ ] ایجاد Worker entry point و ادغام glue تولیدشدهٔ wasm-bindgen با bundler.
+- [ ] import کردن خروجی KDF در WebCrypto و انجام wrapping کلید داخل مسیر امن؛ هیچ کلید مشتق‌شده‌ای نباید به main thread برگردد.
+- [ ] اجرای تست مرورگری واقعی، native/WASM parity و benchmark روی موبایل.
+- [ ] تکمیل چرخه عمر کلید، recovery، rotation و بررسی امنیتی مستقل.
+
+این commit فقط مرز typed ارتباطی را فراهم می‌کند؛ Worker اجرایی و اتصال KDF هنوز پیاده‌سازی نشده‌اند. چون رفتار صفحه یا گردش‌کار کاربر تغییر نکرده، `ui-spec/PRESENTATION.md` تغییر نکرده است.
+
+**اعتبارسنجی وضعیت مخزن در این بازبینی:** روی HEAD قبلی `5f55210d558b820fa455f5555f0d64a43b34d809`، Rust PR و PWA PR CI با موفقیت تکمیل شدند؛ Rust Push CI نیز هنگام بررسی هنوز در حال اجرا بود. `Cargo.lock` در ریشه مخزن وجود ندارد. PR #1 همچنان باز و Draft است؛ `main` دست‌نخورده باقی مانده است.
