@@ -698,7 +698,7 @@ impl SyncIngressRepository for PgAccountingStore {
 
         let dependencies = serde_json::to_value(&operation.dependencies)
             .map_err(|_| repository_error("invalid_dependencies", "dependencies could not be serialized"))?;
-        let sequence: i64 = database(sqlx::query_scalar(
+        let sequence: Option<i64> = database(sqlx::query_scalar(
             "INSERT INTO sync_operations
              (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
               aggregate_revision, device_sequence, schema_version, created_at_device,
