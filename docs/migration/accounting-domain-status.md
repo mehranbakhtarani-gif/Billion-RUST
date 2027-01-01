@@ -12,11 +12,11 @@ Last updated: 2027-01-01
 | Jalali date and fiscal-period lock | Implemented | Legacy 33-year leap rule; tests cover 1403/1404 |
 | General ledger / trial balance | Implemented; CI passed | Opening/turnover/closing balances; explicit draft and closing policies |
 | Financial statements | Implemented; CI passed | GL-driven balance sheet, P&L and cash/bank movement summary |
-| Control-account party attribution report | Implemented; CI passed | AR/AP journal-line attribution by party ID; identifies unassigned and unknown IDs; not an independent invoice/payment subledger |
+| Control-account party attribution report | Implemented; CI passed | AR/AP journal-line attribution by party ID; not an independent invoice/payment subledger |
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
-| Application layer / use cases | Initial read and journal-posting slices implemented; CI passed | Trial balance, financial statements, GL party attribution, authorized draft-post command, transaction/unit-of-work port and DTOs |
-| Infrastructure / persistence / API | Not started | Ports and adapters required before production integration |
+| Application layer / use cases | Async contracts implemented; CI validation pending | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
+| Infrastructure / persistence / API | Not started | Selected direction: PostgreSQL + SQLx, Axum + Tokio; adapters and migrations remain |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 | Invoice, inventory, payroll | Not started | Separate migration slices |
 
@@ -26,23 +26,24 @@ Last updated: 2027-01-01
 2. Legacy party display names must be mapped to stable party IDs by an application/migration adapter.
 3. The application must supply the authoritative party-ID catalogue to distinguish unknown IDs from valid parties.
 4. The control accounts are explicit configuration, not hardcoded account numbers.
-5. The current party-attribution report reuses the GL journal population. It does not independently compare against invoices, receipts, payments or a separately persisted subsidiary ledger; that capability must be designed separately if the business requires it.
+5. The current party-attribution report reuses the GL journal population. It does not independently compare against invoices, receipts, payments or a separately persisted subsidiary ledger.
 6. Multi-currency journals and exchange-rate valuation remain out of scope.
 7. No runtime demo/sample business data is permitted. Synthetic values are allowed only in isolated automated tests.
+8. The operating model is multi-user/multi-device with a central authoritative PostgreSQL ledger and offline draft capture.
+9. Axum + Tokio + SQLx are the selected Rust API/runtime/database integration technologies. Authentication provider and hosting remain undecided.
 
-## Application read-use-case boundary
+## Application async contract migration
 
-- `AccountingQueries::trial_balance` orchestrates the canonical trial-balance domain service and returns application-owned DTOs.
-- `AccountingQueries::financial_statements` orchestrates GL-derived balance sheet, P&L and cash/bank movement reporting using explicit mapping configuration. The current request uses the same trial-balance snapshot for balance sheet and P&L; pre-closing P&L selection is not yet exposed.
-- `AccountingQueries::party_attribution` loads the authoritative party-ID catalogue through a separate read port and returns attribution/source-line DTOs. Its result must not be described as independent invoice/payment reconciliation; it classifies the same GL journal population.
-- No database adapter, API, UI, runtime seed, or sample business record has been introduced.
+- `AccountingReadRepository`, `PartyDirectoryReadRepository`, `JournalPostingAuthorizer`, `JournalPostingTransaction` and `AccountingUnitOfWork` now expose asynchronous contracts.
+- Trial-balance, financial-statement, party-attribution and journal-posting use cases await those ports without depending on Tokio, Axum or SQLx.
+- Posting now explicitly begins a transaction, validates and writes within it, commits on success and rolls back on command errors.
+- The Infrastructure adapter must implement rollback-on-drop as a final safety net, plus explicit commit/rollback, row locking and authoritative reads inside the transaction.
+- Application test fixtures remain isolated in `#[cfg(test)]`; no runtime or seed business records were added.
 
 ## Journal posting command boundary
 
-- `JournalCommands::post_draft` is the first Application write use case. It accepts an actor ID and journal ID; it does not accept UI-supplied permissions or account/fiscal-period snapshots.
+- `JournalCommands::post_draft` accepts actor ID and journal ID; it does not accept UI-supplied permissions or account/fiscal-period snapshots.
 - A required `JournalPostingAuthorizer` port checks the actor's posting permission.
-- `AccountingUnitOfWork` owns the atomic transaction. Its adapter must commit only when the callback succeeds and roll back on every error.
-- The transaction must lock/re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` then enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
+- The transaction must lock/re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
 - Duplicate posting is rejected. Invalid journals, authorization failures and persistence errors must not commit partial changes.
-- The Infrastructure adapter is not implemented yet. Actor/timestamp audit persistence, approval workflow, draft creation/editing, reversal and period-close commands remain open work.
-- All command test fixtures are isolated under `#[cfg(test)]`; no runtime or seed business records were added.
+- Actor/timestamp audit persistence, idempotency storage, approval workflow, draft creation/editing, reversal and period-close commands remain open work.
