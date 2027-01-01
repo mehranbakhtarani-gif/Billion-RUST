@@ -5,7 +5,8 @@ import { createWorkspacePwaRuntime } from "../src/workspace-runtime.js";
 import type { KdfWorkerClient } from "../src/kdf-worker-client.js";
 import type { WorkspaceLockChannel } from "../src/key-tab-coordinator.js";
 
-Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+const testCryptoProvider = webcrypto as unknown as Crypto;
+Object.defineProperty(globalThis, "crypto", { value: testCryptoProvider, configurable: true });
 
 const context = { tenantId: "tenant-runtime", deviceId: "device-runtime", envelopeId: "runtime-workspace" };
 const passphrase = new TextEncoder().encode("runtime-composition-test-passphrase");
@@ -50,7 +51,7 @@ describe("workspace PWA runtime composition", () => {
     const runtime = await createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "opaque-workspace-001",
-      cryptoProvider: webcrypto,
+      cryptoProvider: testCryptoProvider,
       createKdfWorkerClient: () => kdf.client,
       createLockChannel: (name) => {
         expect(name).toBe("billion-rust:workspace-key:v1:opaque-workspace-001");
@@ -88,14 +89,14 @@ describe("workspace PWA runtime composition", () => {
     const first = await createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-race-a-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "shared-opaque-workspace",
-      cryptoProvider: webcrypto,
+      cryptoProvider: testCryptoProvider,
       createKdfWorkerClient: () => firstKdf.client,
       createLockChannel: () => firstChannel
     });
     const second = await createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-race-b-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "shared-opaque-workspace",
-      cryptoProvider: webcrypto,
+      cryptoProvider: testCryptoProvider,
       createKdfWorkerClient: () => secondKdf.client,
       createLockChannel: () => secondChannel
     });
@@ -128,7 +129,7 @@ describe("workspace PWA runtime composition", () => {
     await expect(createWorkspacePwaRuntime({
       databaseName: "workspace-runtime-failure-" + crypto.randomUUID(),
       opaqueWorkspaceChannelId: "opaque-workspace-failure",
-      cryptoProvider: webcrypto,
+      cryptoProvider: testCryptoProvider,
       createKdfWorkerClient: () => kdf.client,
       createLockChannel: () => { throw new Error("channel unavailable"); }
     })).rejects.toThrow("channel unavailable");
