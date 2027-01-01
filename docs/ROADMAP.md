@@ -5,7 +5,7 @@
 - آخرین بازبینی: 2027-01-01
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- HEAD هنگام ثبت این نسخه: `8f2a9dd836714a4ce967ca2e756b859e38c064f7`
+- HEAD پیش از ثبت این به‌روزرسانی: `3bb6da61dd244517e7abe2217f21391cbd12f429`
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
@@ -217,8 +217,9 @@
 
 ## 11. کیفیت، امنیت و آماده‌سازی انتشار
 
-- [ ] CI مربوط به HEAD فعلی `8f2a9dd836714a4ce967ca2e756b859e38c064f7` هنوز نتیجه نهایی ندارد (در صف اجراست). آخرین CI موفق قبلی مربوط به HEAD `973779ffa1e59b7ed11a886debedb97ca121153e` است: [Run 53105070724](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105070724) و [Run 53105066447](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105066447).
-- [x] خطاهای Clippy ثبت‌شده در commitهای میانی اصلاح شده‌اند؛ اجرای Clippy برای HEAD جدید هنوز در CI در انتظار نتیجه است.
+- [x] خطای Clippy مربوط به lint مربوط به manual_range_contains در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شده است.
+- [ ] اجرای CI پس از اصلاح Clippy: [Run 53106606957](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106606957) روی commit کد `91b70fed2b68971b58fbf907a4dc092f16428430` هنوز در حال اجراست؛ تست‌های Workspace هنوز در حال اجرا بودند و Clippy و PostgreSQL هنوز نتیجه نهایی نداشتند.
+- [ ] اجرای PR CI [Run 53106630851](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106630851) برای HEAD مستنداتی `aec7cd8809858bb97ed5f4010746d39b56ebc9f1` نیز هنگام آخرین بررسی در حال اجرا بود.
 - [ ] افزودن coverage هدفمند برای تمام قواعد Domain و مسیرهای حساس.
 - [ ] افزودن تست end-to-end از API تا PostgreSQL با role محدود برای تمام commandها.
 - [ ] افزودن تست end-to-end آفلاین از ثبت محلی تا پذیرش مرکزی و pull نتیجه.
@@ -242,20 +243,23 @@
 - Local store اکنون schema version 1 و مسیر adoption تراکنشی از schema قدیمیِ بدون نسخه دارد؛ migrationهای بعدی و سیاست rollback هنوز تکمیل نشده‌اند. رمزنگاری کامل فایل پایگاه داده، مدیریت کامل کلید و backup/restore همچنان پیاده‌سازی نشده‌اند.
 - پیاده‌سازی کامل sync چنددستگاهی و پذیرش نهایی سمت سرور هنوز تمام نشده است.
 - frontend اجرایی هنوز ساخته نشده است؛ فعلاً قرارداد و مشخصات طراحی وجود دارد.
-- ماتریس پلتفرم‌های کلاینت هنوز باید با تصمیم محصول مشخص شود.
+- پلتفرم محصول مشخص شده است: PWA نصب‌پذیر؛ دسکتاپ، تبلت و موبایل از طریق مرورگرهای پشتیبانی‌شده پوشش داده می‌شوند. آداپتور PWA هنوز پیاده‌سازی نشده است.
 
 **گام بعدی پیشنهادی**
 
-1. تعیین پلتفرم‌های هدف (Browser/PWA، Desktop، Mobile یا ترکیب آن‌ها).
-2. بر اساس پاسخ، نهایی‌کردن تصمیم ذخیره‌سازی و رمزنگاری محلی برای هر پلتفرم.
-3. طراحی key lifecycle متناسب با ماتریس پلتفرم، پس از تعیین target clients.
-4. تکمیل تست‌های tamper/corruption و سپس طراحی backup/restore امن.
-5. پس از تثبیت قراردادهای هر قابلیت، به‌روزرسانی همین Roadmap و `ui-spec/PRESENTATION.md`.
+1. دریافت نتیجه کامل CI پس از اصلاح Clippy و رفع هر خطای احتمالی باقی‌مانده.
+2. طراحی قراردادهای browser storage/key provider مستقل از Application و تعریف threat model مخصوص PWA.
+3. پیاده‌سازی IndexedDB adapter با atomic revision + encrypted outbox و تست crash/quota/multi-tab.
+4. پیاده‌سازی WebCrypto برای رمزنگاری رکوردها، metadata و indexها؛ سپس key lifecycle و recovery.
+5. پیاده‌سازی Service Worker برای offline shell، update coordination و تست cold-start بدون شبکه.
+6. طراحی و پیاده‌سازی encrypted backup/restore و سپس آزمون end-to-end آفلاین تا پذیرش مرکزی.
+7. پس از تثبیت قراردادهای هر قابلیت، به‌روزرسانی همین Roadmap و `ui-spec/PRESENTATION.md`.
 
 ## 13. سوابق تغییر این Roadmap
 
 | تاریخ | تغییر |
 |---|---|
 | 2027-01-01 | ایجاد نسخه اولیه Roadmap بر اساس تاریخچه PR، کد شاخه کاری، اسناد مهاجرت و نتیجه CI روی HEAD ثبت‌شده. |
-| 2027-01-01 | حذف مسیرهای عمومی دسترسی مستقیم به SQLite pool؛ افزودن schema version 1 و migration تراکنشی برای دیتابیس‌های legacy بدون نسخه؛ افزودن تست حفظ داده و رد نسخه schema ناشناخته. CI این تغییر هنوز در حال اجراست. |
+| 2027-01-01 | حذف مسیرهای عمومی دسترسی مستقیم به SQLite pool؛ افزودن schema version 1 و migration تراکنشی برای دیتابیس‌های legacy بدون نسخه؛ افزودن تست حفظ داده و رد نسخه schema ناشناخته. اجرای CI اولیه در Clippy شکست خورد و lint مربوطه در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شد؛ اجرای مجدد هنوز در حال انجام است. |
+| 2027-01-01 | تعیین PWA به‌عنوان پلتفرم محصول؛ تصویب IndexedDB + WebCrypto و هم‌راستاسازی ADR ذخیره‌سازی، معماری offline-first و UI spec. این تصمیم معماری است و پیاده‌سازی PWA هنوز انجام نشده است. |
 
