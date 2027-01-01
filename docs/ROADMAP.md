@@ -367,6 +367,7 @@
 - [x] انتقال passphrase و salt به‌صورت ArrayBuffer قابل انتقال؛ Worker کپی‌های دریافتی و خروجی موقت را best-effort پاک می‌کند.
 - [x] واردسازی خروجی Argon2id در WebCrypto به‌صورت AES-GCM CryptoKey غیرقابل استخراج.
 - [x] بازگرداندن CryptoKey به‌جای خروجی خام KDF به main thread.
+- [x] مقاوم‌سازی اعتبارسنجی پاسخ Worker در برابر metadata ناقص یا `usages` نامعتبر برای CryptoKey؛ افزودن آزمون رگرسیون.
 - [x] افزودن factory مبتنی بر module Worker و bundling با Vite.
 - [x] افزودن build مرحله WASM به PWA CI قبل از type-check، تست و bundling.
 - [ ] افزودن browser integration tests واقعی برای Worker، wasm-bindgen و CryptoKey structured cloning.
