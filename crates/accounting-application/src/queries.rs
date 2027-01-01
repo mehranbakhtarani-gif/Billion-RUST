@@ -24,6 +24,8 @@ pub enum ApplicationError {
     JournalNotFound { journal_id: String },
     JournalAlreadyPosted { journal_id: String },
     PostingValidation(Vec<ValidationError>),
+    IdempotencyKeyConflict,
+    IdempotencyInProgress,
 }
 impl From<RepositoryError> for ApplicationError { fn from(value: RepositoryError) -> Self { Self::Repository(value) } }
 
