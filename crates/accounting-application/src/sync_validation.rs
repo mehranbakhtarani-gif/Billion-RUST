@@ -57,6 +57,7 @@ pub trait TenantPayloadDecryptor: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncTerminalDecision {
     AcceptedJournalDraft(JournalEntry),
+    Conflict { code: String },
     Rejected { code: String },
 }
 
@@ -82,7 +83,7 @@ pub trait SyncValidationRepository: Send + Sync {
         &self,
         operation: &PendingSyncOperation,
         decision: SyncTerminalDecision,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<SyncTerminalDecision, RepositoryError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -90,6 +91,7 @@ pub struct SyncValidationSummary {
     pub claimed: usize,
     pub accepted: usize,
     pub rejected: usize,
+    pub conflicts: usize,
     pub retryable: usize,
 }
 
@@ -136,20 +138,27 @@ where
             }
             match self.validate_one(&operation).await {
                 Ok(decision) => {
-                    let accepted = matches!(&decision, SyncTerminalDecision::AcceptedJournalDraft(_));
-                    self.repository.finalize_operation(&operation, decision).await?;
-                    if accepted { summary.accepted += 1; } else { summary.rejected += 1; }
+                    let final_decision = self.repository.finalize_operation(&operation, decision).await?;
+                    match final_decision {
+                        SyncTerminalDecision::AcceptedJournalDraft(_) => summary.accepted += 1,
+                        SyncTerminalDecision::Conflict { .. } => summary.conflicts += 1,
+                        SyncTerminalDecision::Rejected { .. } => summary.rejected += 1,
+                    }
                 }
                 Err(ValidationAttemptError::Retryable) => {
                     // Lease expiry makes the operation eligible for another worker.
                     summary.retryable += 1;
                 }
                 Err(ValidationAttemptError::Rejected(code)) => {
-                    self.repository.finalize_operation(
+                    let final_decision = self.repository.finalize_operation(
                         &operation,
                         SyncTerminalDecision::Rejected { code },
                     ).await?;
-                    summary.rejected += 1;
+                    match final_decision {
+                        SyncTerminalDecision::AcceptedJournalDraft(_) => summary.accepted += 1,
+                        SyncTerminalDecision::Conflict { .. } => summary.conflicts += 1,
+                        SyncTerminalDecision::Rejected { .. } => summary.rejected += 1,
+                    }
                 }
             }
         }
@@ -350,9 +359,9 @@ mod tests {
                 known_party_ids: BTreeSet::new(),
             })
         }
-        async fn finalize_operation(&self, _: &PendingSyncOperation, decision: SyncTerminalDecision) -> Result<(), RepositoryError> {
-            *self.decision.lock().unwrap() = Some(decision);
-            Ok(())
+        async fn finalize_operation(&self, _: &PendingSyncOperation, decision: SyncTerminalDecision) -> Result<SyncTerminalDecision, RepositoryError> {
+            *self.decision.lock().unwrap() = Some(decision.clone());
+            Ok(decision)
         }
     }
 
