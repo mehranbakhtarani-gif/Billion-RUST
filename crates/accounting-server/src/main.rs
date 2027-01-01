@@ -125,6 +125,7 @@ async fn run() -> Result<(), ServerError> {
         authenticator,
         tenant_identity,
         Arc::new(store.clone()),
+        Arc::new(store.clone()),
     ));
     let app = router(api_state).merge(sync_router(sync_state)).merge(readiness_router(pool));
 
