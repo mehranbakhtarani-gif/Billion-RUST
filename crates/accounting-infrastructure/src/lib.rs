@@ -58,29 +58,33 @@ fn parse_i128_numeric(value: &str, field: &str) -> Result<i128, RepositoryError>
     })
 }
 
-async fn append_audit_event(
-    tx: &mut Transaction<'static, Postgres>,
+struct AuditEvent<'a> {
     tenant_id: Uuid,
     actor_id: Option<Uuid>,
-    action_key: &str,
-    aggregate_type: &str,
+    action_key: &'a str,
+    aggregate_type: &'a str,
     aggregate_id: Uuid,
     correlation_id: Option<Uuid>,
     metadata: serde_json::Value,
+}
+
+async fn append_audit_event(
+    tx: &mut Transaction<'static, Postgres>,
+    event: AuditEvent<'_>,
 ) -> Result<(), RepositoryError> {
     database(sqlx::query(
         "INSERT INTO audit_events
          (tenant_id, id, actor_user_id, action_key, aggregate_type, aggregate_id, correlation_id, metadata)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)"
     )
-    .bind(tenant_id)
+    .bind(event.tenant_id)
     .bind(Uuid::new_v4())
-    .bind(actor_id)
-    .bind(action_key)
-    .bind(aggregate_type)
-    .bind(aggregate_id)
-    .bind(correlation_id)
-    .bind(metadata)
+    .bind(event.actor_id)
+    .bind(event.action_key)
+    .bind(event.aggregate_type)
+    .bind(event.aggregate_id)
+    .bind(event.correlation_id)
+    .bind(event.metadata)
     .execute(&mut **tx).await)?;
     Ok(())
 }
@@ -749,16 +753,23 @@ impl SyncIngressRepository for PgAccountingStore {
              VALUES ($1,$2,'pending_validation','awaiting_domain_validation',jsonb_build_object('server_sequence',$3::bigint))"
         ).bind(tenant).bind(operation_id).bind(sequence).execute(&mut *tx).await)?;
         append_audit_event(
-            &mut tx, tenant, Some(actor), "sync.operation_received",
-            "sync_operation", operation_id, Some(operation_id),
-            serde_json::json!({
+            &mut tx,
+            AuditEvent {
+                tenant_id: tenant,
+                actor_id: Some(actor),
+                action_key: "sync.operation_received",
+                aggregate_type: "sync_operation",
+                aggregate_id: operation_id,
+                correlation_id: Some(operation_id),
+                metadata: serde_json::json!({
                 "device_id": device.to_string(),
                 "aggregate_type": operation.aggregate_type,
                 "aggregate_id": operation.aggregate_id,
                 "aggregate_revision": operation.aggregate_revision,
                 "server_sequence": sequence,
                 "disposition": "pending_validation"
-            }),
+                }),
+            },
         ).await?;
         database(tx.commit().await)?;
 
@@ -883,9 +894,16 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
         ).bind(tenant).bind(challenge_id).bind(actor).bind(device).bind(&nonce)
          .fetch_one(&mut *tx).await)?;
         append_audit_event(
-            &mut tx, tenant, Some(actor), "device.enrollment_challenge_created",
-            "device", device, Some(challenge_id),
-            serde_json::json!({"challenge_id": challenge_id.to_string(), "expires_at_unix": expires_at}),
+            &mut tx,
+            AuditEvent {
+                tenant_id: tenant,
+                actor_id: Some(actor),
+                action_key: "device.enrollment_challenge_created",
+                aggregate_type: "device",
+                aggregate_id: device,
+                correlation_id: Some(challenge_id),
+                metadata: serde_json::json!({"challenge_id": challenge_id.to_string(), "expires_at_unix": expires_at}),
+            },
         ).await?;
         database(tx.commit().await)?;
         Ok(DeviceEnrollmentChallenge {
@@ -957,9 +975,16 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
         let enrolled_at: i64 = database(sqlx::query_scalar("SELECT floor(extract(epoch from now()))::bigint")
             .fetch_one(&mut *tx).await)?;
         append_audit_event(
-            &mut tx, tenant, Some(actor), "device.enrolled",
-            "device", device, Some(challenge_id),
-            serde_json::json!({"label": request.label.trim(), "enrolled_at_unix": enrolled_at}),
+            &mut tx,
+            AuditEvent {
+                tenant_id: tenant,
+                actor_id: Some(actor),
+                action_key: "device.enrolled",
+                aggregate_type: "device",
+                aggregate_id: device,
+                correlation_id: Some(challenge_id),
+                metadata: serde_json::json!({"label": request.label.trim(), "enrolled_at_unix": enrolled_at}),
+            },
         ).await?;
         database(tx.commit().await)?;
         Ok(EnrolledDevice {
@@ -997,9 +1022,16 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
             return Err(repository_error("device_not_found", "active enrolled device was not found"));
         }
         append_audit_event(
-            &mut tx, tenant, Some(actor), "device.revoked",
-            "device", device, None,
-            serde_json::json!({"revoked": true}),
+            &mut tx,
+            AuditEvent {
+                tenant_id: tenant,
+                actor_id: Some(actor),
+                action_key: "device.revoked",
+                aggregate_type: "device",
+                aggregate_id: device,
+                correlation_id: None,
+                metadata: serde_json::json!({"revoked": true}),
+            },
         ).await?;
         database(tx.commit().await)
     }
