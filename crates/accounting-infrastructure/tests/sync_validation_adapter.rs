@@ -7,8 +7,8 @@ use accounting_application::{
     },
 };
 use accounting_infrastructure::{
-    KmsBackedTenantPayloadDecryptor, PgSyncValidationRepository,
-    TenantDataKeyUnwrapper, TenantKeyUnwrapError,
+    KmsBackedTenantPayloadDecryptor, KmsKeyUnwrapper, PgSyncValidationRepository,
+    PgTenantDataKeyUnwrapper, TenantKeyUnwrapError,
 };
 use aes_gcm::{aead::{Aead, Payload}, Aes256Gcm, KeyInit, Nonce};
 use async_trait::async_trait;
@@ -20,15 +20,18 @@ const DEVICE_ID: &str = "00000000-0000-0000-0000-0000000000d9";
 const OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c1";
 const JOURNAL_ID: &str = "00000000-0000-0000-0000-0000000000c2";
 
-struct TestKeys;
+struct TestKms;
 #[async_trait]
-impl TenantDataKeyUnwrapper for TestKeys {
-    async fn unwrap_tenant_data_key(
+impl KmsKeyUnwrapper for TestKms {
+    async fn unwrap_wrapped_key(
         &self,
         tenant_id: &str,
         key_id: &str,
+        kms_key_reference: &str,
+        wrapped_data_key: &[u8],
     ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError> {
-        if tenant_id == TENANT_ID && key_id == "ci-test-key" {
+        if tenant_id == TENANT_ID && key_id == "ci-test-key"
+            && kms_key_reference == "ci-fake-kms-key" && wrapped_data_key.len() == 48 {
             Ok(Zeroizing::new([7u8; 32]))
         } else {
             Err(TenantKeyUnwrapError::KeyNotFound)
@@ -136,7 +139,8 @@ async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_centr
         inner: PgSyncValidationRepository::new(pool.clone()),
         ciphertext: encrypted_journal_snapshot(),
     };
-    let decryptor = KmsBackedTenantPayloadDecryptor::new(TestKeys);
+    let key_provider = PgTenantDataKeyUnwrapper::new(pool.clone(), TestKms);
+    let decryptor = KmsBackedTenantPayloadDecryptor::new(key_provider);
     let service = SyncValidationService::new(repository, decryptor);
 
     let result = service.process_batch(TENANT_ID, "ci-sync-worker", 10, 60).await.unwrap();
