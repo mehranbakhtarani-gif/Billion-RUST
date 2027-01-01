@@ -9,7 +9,6 @@ use std::{
     time::Duration,
 };
 
-use async_trait::async_trait;
 use sqlx::PgPool;
 
 use accounting_application::{
