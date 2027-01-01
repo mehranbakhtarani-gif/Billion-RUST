@@ -1,7 +1,7 @@
 use accounting_application::{
     commands::JournalCommands,
     context::AuthenticatedContext,
-    ports::AccountingReadRepository,
+    ports::{AccountingReadRepository, TenantIdentityRepository},
 };
 use accounting_domain::{date::JalaliDate, validation::PostingPolicy};
 use accounting_infrastructure::PgAccountingStore;
@@ -26,6 +26,21 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
         .expect("connect to PostgreSQL test database");
     let store = PgAccountingStore::new(pool.clone());
     let context = AuthenticatedContext::new(TENANT_ID, ACTOR_ID).unwrap();
+
+    let resolved = store
+        .resolve_active_membership("https://ci.invalid", "rls-test-user", TENANT_ID)
+        .await
+        .unwrap()
+        .expect("verified identity must resolve its active tenant membership");
+    assert_eq!(resolved, context);
+    assert!(store.has_permission(&resolved, "ledger.trial_balance.read").await.unwrap());
+    assert!(store.has_permission(&resolved, "journal.post").await.unwrap());
+    assert!(!store.has_permission(&resolved, "tenant.roles.manage").await.unwrap());
+    assert!(store
+        .resolve_active_membership("https://ci.invalid", "rls-test-user", OTHER_TENANT_ID)
+        .await
+        .unwrap()
+        .is_none(), "membership in tenant A must not imply membership in tenant B");
 
     // PostgreSQL NUMERIC(39,0) must round-trip both signed i128 boundaries
     // without float conversion or loss of decimal precision.
