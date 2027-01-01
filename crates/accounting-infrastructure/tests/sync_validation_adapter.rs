@@ -1,12 +1,9 @@
 use accounting_application::{
     ports::RepositoryError,
     sync_validation::{
-        PendingSyncOperation, PayloadDecryptionError, SyncTerminalDecision,
-        SyncValidationContext, SyncValidationRepository, SyncValidationService,
+        PendingSyncOperation, SyncTerminalDecision, SyncValidationContext,
+        SyncValidationRepository, SyncValidationService,
     },
-};
-use accounting_domain::{
-    Currency, FiscalPeriod, JournalEntry, JournalLine, JournalStatus, JalaliDate, Money,
 };
 use accounting_infrastructure::{
     KmsBackedTenantPayloadDecryptor, PgSyncValidationRepository,
