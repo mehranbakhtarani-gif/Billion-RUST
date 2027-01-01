@@ -45,7 +45,7 @@ describe("workspace key tab coordination", () => {
     first.lock();
     expect(firstSession.state).toBe("locked");
     expect(secondSession.state).toBe("locked");
-    expect(() => secondSession.getKey()).toThrow("locked");
+    await expect(secondSession.withKey(() => undefined)).rejects.toThrow("locked");
 
     first.dispose();
     second.dispose();
