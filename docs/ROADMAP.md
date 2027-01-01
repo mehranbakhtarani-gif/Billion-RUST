@@ -317,3 +317,19 @@
 | تاریخ | تغییر |
 |---|---|
 | 2027-01-01 | ثبت طرح پیشنهادی چرخه عمر کلید PWA و threat model؛ تصمیم KDF، recovery و پیاده‌سازی تا تکمیل prototype و بازبینی امنیتی باز مانده است. |
+
+
+## 16. نمونه اولیه KDF برای PWA — 2027-01-01
+
+- [x] جداسازی Argon2id در crate مستقل `crates/accounting-kdf` بدون وابستگی به SQLx، SQLite، filesystem یا RNG.
+- [x] استفاده از RustCrypto Argon2 نسخه ثابت `0.5.3` با همان پارامترهای native فعلی (19 MiB، دو iteration، یک lane) صرفاً برای آزمایش parity؛ این پارامترها هنوز سیاست production نیستند.
+- [x] تعریف ورودی KDF به‌صورت byteهای صریح passphrase و salt شانزده‌بایتی؛ crate هیچ trim، Unicode normalization یا تبدیل رقم ضمنی انجام نمی‌دهد.
+- [x] افزودن خروجی ۳۲ بایتی با wrapper بومی Zeroizing و bridge محدود WASM؛ تولید salt، AES-GCM، wrapping و CryptoKey همچنان مسئولیت WebCrypto هستند.
+- [x] افزودن known-answer test با خروجی مرجع libargon2 و آزمون رد طول‌های نامعتبر ورودی.
+- [x] افزودن مرحله CI برای نصب target مرورگر و اجرای `cargo check -p accounting-kdf --target wasm32-unknown-unknown`.
+- [ ] تأیید اجرای CI روی commit نمونه اولیه؛ نتیجه تا زمان تکمیل workflow ثبت نشده است.
+- [ ] اجرای native/WASM parity واقعی، benchmark حافظه/زمان روی موبایل‌های پشتیبانی‌شده و بررسی memory clearing داخلی Argon2.
+- [ ] مقایسه کامل با `hash-wasm` و گزینه‌های مرورگری دیگر، شامل audit مستقل، زنجیره ساخت، اندازه artifact و رفتار worker/offline.
+- [ ] تصمیم نهایی KDF و پارامترهای نسخه‌دار؛ ADR چرخه عمر کلید همچنان Proposed است و key vault یا unlock پیاده‌سازی نشده است.
+
+این prototype فقط feasibility و قابلیت build هدف WASM را بررسی می‌کند؛ به معنی پذیرش امنیتی، آماده‌بودن PWA یا مجاز بودن استفاده production نیست. چون هیچ صفحه، فیلد یا گردش‌کار UI تغییر نکرده، `ui-spec/PRESENTATION.md` عمداً تغییر نکرده است.
