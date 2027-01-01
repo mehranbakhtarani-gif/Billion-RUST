@@ -1,4 +1,5 @@
 //! Application use cases and ports. No database, transport or UI dependencies.
+pub mod context;
 pub mod dto;
 pub mod ports;
 pub mod queries;
@@ -6,6 +7,7 @@ pub mod financial_queries;
 pub mod party_queries;
 pub mod commands;
 
+pub use context::{AuthenticatedContext, ContextError};
 pub use dto::{
     AccountGroupDto, MoneyDto, TrialBalanceReportDto, TrialBalanceRowDto,
     BalanceSheetDto, ProfitAndLossDto, CashFlowSummaryDto, FinancialStatementsReportDto,
