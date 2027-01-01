@@ -49,6 +49,32 @@ describe("encrypted IndexedDB local store", () => {
   });
 
 
+
+  it("decrypts a record through the active workspace session", async () => {
+    const key = await createAesGcmKey();
+    const store = await IndexedDbLocalStore.open("test-" + crypto.randomUUID());
+    stores.push(store);
+    const session = new WorkspaceKeySession();
+    session.activate(key);
+    const context = {
+      tenantId: "tenant-a", deviceId: "device-a", schemaVersion: 1
+    };
+    const committed = await store.commitRevisionAndOutboxWithSession(
+      session, context,
+      encoder.encode("session-protected-revision"),
+      encoder.encode("session-protected-outbox")
+    );
+    const revision = await store.readDecryptedWithSession(session, {
+      ...context, recordId: committed.revisionRecordId, purpose: "aggregate-revision"
+    });
+    expect(decoder.decode(revision)).toBe("session-protected-revision");
+
+    session.lock();
+    await expect(store.readDecryptedWithSession(session, {
+      ...context, recordId: committed.revisionRecordId, purpose: "aggregate-revision"
+    })).rejects.toThrow("locked");
+  });
+
   it("does not commit a revision/outbox pair when the workspace locks during encryption", async () => {
     const key = await createAesGcmKey();
     let release!: () => void;
