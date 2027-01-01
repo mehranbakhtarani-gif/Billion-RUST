@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Workspace key rewrap race</title></head>
+<body>
+  <output id="state" data-status="starting">Starting…</output>
+  <button id="create" type="button">Create workspace key</button>
+  <button id="unlock" type="button">Unlock workspace key</button>
+  <button id="rewrap" type="button" disabled>Start concurrent rewrap</button>
+  <output id="rewrap-result" data-status="idle">idle</output>
+  <button id="verify-old" type="button">Verify old passphrase</button>
+  <button id="verify-one" type="button">Verify passphrase one</button>
+  <button id="verify-two" type="button">Verify passphrase two</button>
+  <output id="verification" data-status="idle">idle</output>
+  <script type="module">
+    import { createWorkspacePwaRuntime } from "../../src/index.ts";
+
+    const params = new URLSearchParams(location.search);
+    const databaseName = params.get("database");
+    const scope = params.get("scope");
+    const tabId = params.get("tab");
+    if (!databaseName || !scope || !tabId) throw new Error("Missing browser test parameters");
+
+    const context = { tenantId: "browser-test-tenant", deviceId: "browser-test-device", envelopeId: "browser-test-workspace" };
+    const encoder = new TextEncoder();
+    const runtime = await createWorkspacePwaRuntime({
+      databaseName,
+      opaqueWorkspaceChannelId: scope
+    });
+    const control = new BroadcastChannel(`billion-rust:rewrap-test:v1:${scope}`);
+    const state = document.querySelector("#state");
+    const rewrapResult = document.querySelector("#rewrap-result");
+    const verification = document.querySelector("#verification");
+    const rewrapButton = document.querySelector("#rewrap");
+    let waitingForPeer = false;
+    let peerReady = false;
+    let rewrapStarted = false;
+
+    function updateState() {
+      state.dataset.status = runtime.state;
+      state.textContent = runtime.state;
+      rewrapButton.disabled = runtime.state !== "unlocked" || rewrapStarted;
+    }
+
+    async function runRewrap() {
+      if (rewrapStarted) return;
+      rewrapStarted = true;
+      rewrapResult.dataset.status = "running";
+      rewrapResult.textContent = "running";
+      updateState();
+      const next = tabId === "one" ? "new-passphrase-one" : "new-passphrase-two";
+      try {
+        await runtime.rewrapFromStore(encoder.encode("shared-old-passphrase"), encoder.encode(next), context);
+        rewrapResult.dataset.status = "success";
+        rewrapResult.textContent = "success";
+      } catch {
+        rewrapResult.dataset.status = "rejected";
+        rewrapResult.textContent = "rejected";
+      } finally {
+        updateState();
+      }
+    }
+
+    control.addEventListener("message", (event) => {
+      if (event.data?.type === "ready" && event.data?.tab !== tabId) {
+        peerReady = true;
+        if (waitingForPeer) {
+          waitingForPeer = false;
+          void runRewrap();
+        }
+      }
+    });
+
+    document.querySelector("#create").addEventListener("click", async () => {
+      try {
+        await runtime.createAndActivate(encoder.encode("shared-old-passphrase"), context);
+        updateState();
+      } catch {
+        state.dataset.status = "error";
+        state.textContent = "error";
+      }
+    });
+    document.querySelector("#unlock").addEventListener("click", async () => {
+      try {
+        await runtime.unlockFromStore(encoder.encode("shared-old-passphrase"), context);
+        updateState();
+      } catch {
+        state.dataset.status = "error";
+        state.textContent = "error";
+      }
+    });
+    rewrapButton.addEventListener("click", () => {
+      waitingForPeer = true;
+      rewrapResult.dataset.status = "waiting";
+      rewrapResult.textContent = "waiting";
+      control.postMessage({ type: "ready", tab: tabId });
+      if (peerReady) {
+        waitingForPeer = false;
+        void runRewrap();
+      }
+    });
+
+    async function verify(passphrase) {
+      verification.dataset.status = "checking";
+      verification.textContent = "checking";
+      try {
+        await runtime.unlockFromStore(encoder.encode(passphrase), context);
+        verification.dataset.status = "accepted";
+        verification.textContent = "accepted";
+        runtime.lock();
+      } catch {
+        verification.dataset.status = "rejected";
+        verification.textContent = "rejected";
+      }
+    }
+    document.querySelector("#verify-old").addEventListener("click", () => void verify("shared-old-passphrase"));
+    document.querySelector("#verify-one").addEventListener("click", () => void verify("new-passphrase-one"));
+    document.querySelector("#verify-two").addEventListener("click", () => void verify("new-passphrase-two"));
+
+    updateState();
+    window.addEventListener("pagehide", () => {
+      control.close();
+      runtime.dispose();
+    }, { once: true });
+  </script>
+</body>
+</html>

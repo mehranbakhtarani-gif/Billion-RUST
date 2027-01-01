@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Workspace lock coordination</title></head>
+<body>
+  <output id="state" data-status="starting">Starting…</output>
+  <button id="lock" type="button" disabled>Lock workspace</button>
+  <button id="unlock" type="button" disabled>Unlock workspace</button>
+  <button id="start-operation" type="button" disabled>Start protected operation</button>
+  <output id="operation" data-status="idle">idle</output>
+  <script type="module">
+    import { WorkspaceKeySession, createWorkspaceKeyTabCoordinator } from "../../src/index.ts";
+
+    const output = document.querySelector("#state");
+    const lockButton = document.querySelector("#lock");
+    const unlockButton = document.querySelector("#unlock");
+    const operationButton = document.querySelector("#start-operation");
+    const operationOutput = document.querySelector("#operation");
+    const scope = new URLSearchParams(location.search).get("scope");
+    if (!scope) throw new Error("Missing test scope");
+
+    const session = new WorkspaceKeySession();
+    const coordinator = createWorkspaceKeyTabCoordinator(session, scope);
+    const activateFreshKey = async () => {
+      const key = await crypto.subtle.generateKey(
+        { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+      );
+      session.activate(key);
+      output.dataset.status = session.state;
+      output.textContent = session.state;
+    };
+
+    await activateFreshKey();
+    lockButton.disabled = false;
+    unlockButton.disabled = false;
+    operationButton.disabled = false;
+
+    lockButton.addEventListener("click", () => {
+      coordinator.lock();
+      output.dataset.status = session.state;
+      output.textContent = session.state;
+    });
+    unlockButton.addEventListener("click", () => {
+      void activateFreshKey();
+    });
+    operationButton.addEventListener("click", () => {
+      operationOutput.dataset.status = "running";
+      operationOutput.textContent = "running";
+      void session.withKey((_key, signal) => new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      })).then(() => {
+        operationOutput.dataset.status = "completed";
+        operationOutput.textContent = "completed";
+      }).catch(() => {
+        operationOutput.dataset.status = "invalidated";
+        operationOutput.textContent = "invalidated";
+      });
+    });
+
+    window.addEventListener("pagehide", () => {
+      coordinator.dispose();
+      session.lock();
+    }, { once: true });
+
+    // Keep the visible state synchronized when another tab publishes a lock.
+    const observer = new BroadcastChannel(`billion-rust:workspace-key:v1:${scope}`);
+    observer.addEventListener("message", () => {
+      queueMicrotask(() => {
+        output.dataset.status = session.state;
+        output.textContent = session.state;
+      });
+    });
+    window.addEventListener("pagehide", () => observer.close(), { once: true });
+  </script>
+</body>
+</html>
