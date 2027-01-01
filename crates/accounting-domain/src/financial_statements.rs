@@ -287,3 +287,133 @@ pub fn compute_financial_statements(
         },
     })
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        account::{Account, AccountLevel, AccountNormalSide},
+        date::JalaliDate,
+        journal::{JournalEntry, JournalLine},
+        ledger::{TrialBalanceRow},
+    };
+
+    fn m(units: i128) -> Money { Money::new(units, Currency::Irr, 0).unwrap() }
+    fn account(code: &str, parent: Option<&str>, group: AccountGroup) -> Account {
+        Account {
+            code: code.into(), title: code.into(),
+            level: if parent.is_some() { AccountLevel::General } else { AccountLevel::Group },
+            parent_code: parent.map(str::to_owned), group,
+            normal_side: if matches!(group, AccountGroup::Asset | AccountGroup::Expense) {
+                AccountNormalSide::Debit
+            } else { AccountNormalSide::Credit },
+            requires_party: false, active: true,
+        }
+    }
+    fn chart() -> ChartOfAccounts {
+        ChartOfAccounts::new(vec![
+            account("1", None, AccountGroup::Asset),
+            account("11", Some("1"), AccountGroup::Asset),
+            account("12", Some("1"), AccountGroup::Asset),
+            account("13", Some("1"), AccountGroup::Asset),
+            account("2", None, AccountGroup::Liability),
+            account("21", Some("2"), AccountGroup::Liability),
+            account("22", Some("2"), AccountGroup::Liability),
+            account("3", None, AccountGroup::Equity),
+            account("31", Some("3"), AccountGroup::Equity),
+            account("4", None, AccountGroup::Revenue),
+            account("41", Some("4"), AccountGroup::Revenue),
+            account("42", Some("4"), AccountGroup::Revenue),
+            account("5", None, AccountGroup::Expense),
+            account("51", Some("5"), AccountGroup::Expense),
+            account("52", Some("5"), AccountGroup::Expense),
+        ]).unwrap()
+    }
+    fn row(code: &str, group: AccountGroup, od: i128, oc: i128, td: i128, tc: i128) -> TrialBalanceRow {
+        let opening_net = od - oc;
+        let closing_net = opening_net + td - tc;
+        TrialBalanceRow {
+            account_code: code.into(), account_title: code.into(), account_group: group,
+            opening_debit: m(opening_net.max(0)), opening_credit: m((-opening_net).max(0)),
+            turnover_debit: m(td), turnover_credit: m(tc),
+            closing_debit: m(closing_net.max(0)), closing_credit: m((-closing_net).max(0)),
+        }
+    }
+    fn report(rows: Vec<TrialBalanceRow>) -> TrialBalanceReport {
+        TrialBalanceReport {
+            date_from: JalaliDate::parse("1404/09/01").unwrap(),
+            date_to: JalaliDate::parse("1404/09/30").unwrap(),
+            currency: Currency::Irr, scale: 0, rows,
+            total_opening_debit: m(0), total_opening_credit: m(0),
+            total_turnover_debit: m(0), total_turnover_credit: m(0),
+            total_closing_debit: m(0), total_closing_credit: m(0),
+        }
+    }
+    fn mapping() -> FinancialStatementMapping {
+        let mut m = FinancialStatementMapping::default();
+        m.add_cash_and_bank_root("11");
+        m.add_non_current_asset_root("13");
+        m.add_non_current_liability_root("22");
+        m.add_cost_of_goods_sold_root("51");
+        m.add_sales_return_root("42");
+        m
+    }
+    fn journal() -> JournalEntry {
+        JournalEntry {
+            id: "cash-movement".into(), document_number: "C-1".into(),
+            date: JalaliDate::parse("1404/09/10").unwrap(), description: String::new(),
+            status: JournalStatus::Posted,
+            lines: vec![
+                JournalLine { account_code: "11".into(), description: String::new(),
+                    debit: m(200), credit: m(0), party_id: None, cost_center_id: None, project_id: None },
+                JournalLine { account_code: "12".into(), description: String::new(),
+                    debit: m(0), credit: m(200), party_id: None, cost_center_id: None, project_id: None },
+                JournalLine { account_code: "11".into(), description: String::new(),
+                    debit: m(0), credit: m(50), party_id: None, cost_center_id: None, project_id: None },
+                JournalLine { account_code: "21".into(), description: String::new(),
+                    debit: m(50), credit: m(0), party_id: None, cost_center_id: None, project_id: None },
+            ],
+        }
+    }
+
+    #[test]
+    fn computes_balanced_statements_from_typed_chart_and_gl() {
+        let tb = report(vec![
+            row("11", AccountGroup::Asset, 350, 0, 200, 50),
+            row("12", AccountGroup::Asset, 0, 0, 600, 0),
+            row("13", AccountGroup::Asset, 0, 0, 500, 0),
+            row("21", AccountGroup::Liability, 0, 0, 0, 200),
+            row("22", AccountGroup::Liability, 0, 0, 0, 100),
+            row("31", AccountGroup::Equity, 0, 0, 0, 300),
+            row("41", AccountGroup::Revenue, 0, 0, 0, 1200),
+            row("42", AccountGroup::Revenue, 0, 0, 100, 0),
+            row("51", AccountGroup::Expense, 0, 0, 50, 0),
+            row("52", AccountGroup::Expense, 0, 0, 50, 0),
+        ]);
+        let j = journal();
+        let entries = [LedgerEntry { journal: &j, kind: LedgerEntryKind::Regular }];
+        let result = compute_financial_statements(&tb, None, &entries, &chart(), &mapping(), DraftPolicy::Exclude).unwrap();
+        assert!(result.balance_sheet.is_balanced);
+        assert_eq!(result.balance_sheet.total_assets.units(), 1600);
+        assert_eq!(result.balance_sheet.total_liabilities.units(), 300);
+        assert_eq!(result.balance_sheet.total_equity.units(), 1300);
+        assert_eq!(result.profit_and_loss.net_revenue.units(), 1100);
+        assert_eq!(result.profit_and_loss.net_income.units(), 1000);
+        assert_eq!(result.cash_flow.opening_cash_and_bank.units(), 350);
+        assert_eq!(result.cash_flow.total_inflow.units(), 200);
+        assert_eq!(result.cash_flow.total_outflow.units(), 50);
+        assert_eq!(result.cash_flow.closing_cash_and_bank.units(), 500);
+    }
+
+    #[test]
+    fn rejects_mapping_roots_with_wrong_account_group() {
+        let mut invalid = mapping();
+        invalid.add_cost_of_goods_sold_root("41");
+        let tb = report(vec![]);
+        assert!(matches!(
+            compute_financial_statements(&tb, None, &[], &chart(), &invalid, DraftPolicy::Exclude),
+            Err(FinancialStatementError::MappingGroupMismatch { .. })
+        ));
+    }
+}
