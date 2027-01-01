@@ -34,3 +34,74 @@ impl<R: AccountingReadRepository> AccountingQueries<R> {
         Ok(report.into())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use accounting_domain::{
+        account::{Account, AccountGroup, AccountLevel, AccountNormalSide, ChartOfAccounts},
+        journal::{JournalEntry, JournalLine, JournalStatus},
+        ledger::LedgerEntryKind,
+        money::Money,
+    };
+    use crate::ports::LedgerRecord;
+
+    struct MemoryReadRepository {
+        chart: ChartOfAccounts,
+        records: Vec<LedgerRecord>,
+    }
+
+    impl AccountingReadRepository for MemoryReadRepository {
+        fn load_chart_of_accounts(&self) -> Result<ChartOfAccounts, RepositoryError> {
+            Ok(self.chart.clone())
+        }
+
+        fn load_ledger_records(&self, through_date: JalaliDate, include_drafts: bool) -> Result<Vec<LedgerRecord>, RepositoryError> {
+            Ok(self.records.iter().filter(|record| {
+                record.journal.date <= through_date
+                    && (include_drafts || record.journal.status == JournalStatus::Posted)
+            }).cloned().collect())
+        }
+    }
+
+    fn date(value: &str) -> JalaliDate { JalaliDate::parse(value).unwrap() }
+
+    fn chart() -> ChartOfAccounts {
+        ChartOfAccounts::new(vec![
+            Account { code: "1".into(), title: "Assets".into(), level: AccountLevel::Group, parent_code: None, group: AccountGroup::Asset, normal_side: AccountNormalSide::Debit, requires_party: false, active: true },
+            Account { code: "11".into(), title: "Bank".into(), level: AccountLevel::General, parent_code: Some("1".into()), group: AccountGroup::Asset, normal_side: AccountNormalSide::Debit, requires_party: false, active: true },
+            Account { code: "4".into(), title: "Income".into(), level: AccountLevel::Group, parent_code: None, group: AccountGroup::Revenue, normal_side: AccountNormalSide::Credit, requires_party: false, active: true },
+        ]).unwrap()
+    }
+
+    fn journal(id: &str, status: JournalStatus, amount: i128) -> JournalEntry {
+        JournalEntry {
+            id: id.into(), document_number: id.into(), date: date("1404/09/10"),
+            description: String::new(), status,
+            lines: vec![
+                JournalLine { account_code: "11".into(), description: String::new(), debit: Money::new(amount, Currency::Irr, 0).unwrap(), credit: Money::new(0, Currency::Irr, 0).unwrap(), party_id: None, cost_center_id: None, project_id: None },
+                JournalLine { account_code: "4".into(), description: String::new(), debit: Money::new(0, Currency::Irr, 0).unwrap(), credit: Money::new(amount, Currency::Irr, 0).unwrap(), party_id: None, cost_center_id: None, project_id: None },
+            ],
+        }
+    }
+
+    #[test]
+    fn trial_balance_query_returns_application_dto_and_excludes_drafts_by_default() {
+        let repository = MemoryReadRepository {
+            chart: chart(),
+            records: vec![
+                LedgerRecord { journal: journal("posted", JournalStatus::Posted, 100), kind: LedgerEntryKind::Regular },
+                LedgerRecord { journal: journal("draft", JournalStatus::Draft, 50), kind: LedgerEntryKind::Regular },
+            ],
+        };
+        let queries = AccountingQueries::new(repository);
+        let request = TrialBalanceRequest::new(date("1404/09/01"), date("1404/09/30"), Currency::Irr, 0);
+        let report = queries.trial_balance(request).unwrap();
+
+        assert_eq!(report.rows.len(), 2);
+        assert_eq!(report.total_turnover_debit.minor_units, 100);
+        assert_eq!(report.total_turnover_credit.minor_units, 100);
+        assert_eq!(report.date_from, "1404/09/01");
+        assert_eq!(report.currency, "IRR");
+    }
+}
