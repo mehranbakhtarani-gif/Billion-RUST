@@ -47,7 +47,7 @@ CREATE INDEX sync_operations_aggregate_idx ON sync_operations(tenant_id, aggrega
 CREATE TABLE sync_operation_results (
     tenant_id UUID NOT NULL,
     operation_id UUID NOT NULL,
-    disposition TEXT NOT NULL CHECK (disposition IN ('accepted','conflict','rejected')),
+    disposition TEXT NOT NULL CHECK (disposition IN ('pending_validation','accepted','conflict','rejected')),
     response_code TEXT NOT NULL,
     response_body JSONB NOT NULL,
     decided_at TIMESTAMPTZ NOT NULL DEFAULT now(),
