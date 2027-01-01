@@ -28,11 +28,8 @@ where
     }
 
     /// Validate and post an existing draft journal in one atomic unit of work.
-    ///
-    /// The transaction adapter must lock the journal and re-read authoritative
-    /// chart/fiscal-period state before validation to avoid duplicate posts and
-    /// time-of-check/time-of-use races.
-    pub fn post_draft(
+    /// The transaction adapter must lock and reload authoritative state.
+    pub async fn post_draft(
         &self,
         actor_id: &str,
         journal_id: &str,
@@ -44,28 +41,27 @@ where
             return Err(ApplicationError::InvalidCommand { field: "journal_id" });
         }
 
-        self.authorizer
-            .authorize_posting(actor_id, journal_id)
+        self.authorizer.authorize_posting(actor_id, journal_id).await
             .map_err(ApplicationError::Authorization)?;
 
-        self.unit_of_work.with_transaction(|tx| {
-            let mut journal = tx
-                .load_journal_for_update(journal_id)?
+        let mut tx = self.unit_of_work.begin_transaction().await?;
+        let outcome = async {
+            let mut journal = tx.load_journal_for_update(journal_id).await?
                 .ok_or_else(|| ApplicationError::JournalNotFound { journal_id: journal_id.to_owned() })?;
 
             if journal.status == JournalStatus::Posted {
                 return Err(ApplicationError::JournalAlreadyPosted { journal_id: journal_id.to_owned() });
             }
 
-            let chart = tx.load_chart_of_accounts()?;
-            let period: FiscalPeriod = tx.load_fiscal_period(journal.date.year)?;
+            let chart = tx.load_chart_of_accounts().await?;
+            let period: FiscalPeriod = tx.load_fiscal_period(journal.date.year).await?;
             let errors = validate_for_posting(&journal, &chart, &period, self.posting_policy);
             if !errors.is_empty() {
                 return Err(ApplicationError::PostingValidation(errors));
             }
 
             journal.status = JournalStatus::Posted;
-            tx.save_posted_journal(&journal)?;
+            tx.save_posted_journal(&journal).await?;
 
             Ok(JournalPostingResultDto {
                 journal_id: journal.id,
@@ -74,14 +70,25 @@ where
                 status: "posted".to_owned(),
                 line_count: journal.lines.len(),
             })
-        })
+        }.await;
+
+        match outcome {
+            Ok(result) => {
+                tx.commit().await?;
+                Ok(result)
+            }
+            Err(error) => {
+                tx.rollback().await?;
+                Err(error)
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::sync::{Arc, Mutex};
     use accounting_domain::{
         account::{Account, AccountGroup, AccountLevel, AccountNormalSide, ChartOfAccounts},
         date::JalaliDate,
@@ -95,72 +102,75 @@ mod tests {
     };
 
     struct AllowPosting;
+    #[async_trait::async_trait]
     impl JournalPostingAuthorizer for AllowPosting {
-        fn authorize_posting(&self, _actor_id: &str, _journal_id: &str) -> Result<(), AuthorizationError> {
+        async fn authorize_posting(&self, _actor_id: &str, _journal_id: &str) -> Result<(), AuthorizationError> {
             Ok(())
         }
     }
 
     struct DenyPosting;
+    #[async_trait::async_trait]
     impl JournalPostingAuthorizer for DenyPosting {
-        fn authorize_posting(&self, _actor_id: &str, _journal_id: &str) -> Result<(), AuthorizationError> {
+        async fn authorize_posting(&self, _actor_id: &str, _journal_id: &str) -> Result<(), AuthorizationError> {
             Err(AuthorizationError::new("forbidden", "posting is not permitted"))
         }
     }
 
     struct MemoryUnitOfWork {
-        journal: RefCell<JournalEntry>,
+        journal: Arc<Mutex<JournalEntry>>,
         chart: ChartOfAccounts,
         period: FiscalPeriod,
     }
 
-    struct MemoryTransaction<'a> {
-        journal: &'a mut JournalEntry,
-        chart: &'a ChartOfAccounts,
+    struct MemoryTransaction {
+        journal: JournalEntry,
+        store: Arc<Mutex<JournalEntry>>,
+        chart: ChartOfAccounts,
         period: FiscalPeriod,
+        finished: bool,
     }
 
-    impl JournalPostingTransaction for MemoryTransaction<'_> {
-        fn load_journal_for_update(&mut self, id: &str) -> Result<Option<JournalEntry>, RepositoryError> {
+    #[async_trait::async_trait]
+    impl JournalPostingTransaction for MemoryTransaction {
+        async fn load_journal_for_update(&mut self, id: &str) -> Result<Option<JournalEntry>, RepositoryError> {
             Ok((self.journal.id == id).then(|| self.journal.clone()))
         }
-        fn load_chart_of_accounts(&mut self) -> Result<ChartOfAccounts, RepositoryError> {
+        async fn load_chart_of_accounts(&mut self) -> Result<ChartOfAccounts, RepositoryError> {
             Ok(self.chart.clone())
         }
-        fn load_fiscal_period(&mut self, year: u16) -> Result<FiscalPeriod, RepositoryError> {
+        async fn load_fiscal_period(&mut self, year: u16) -> Result<FiscalPeriod, RepositoryError> {
             if self.period.year != year {
                 return Err(RepositoryError::new("period_not_found", "fiscal period not found"));
             }
             Ok(self.period)
         }
-        fn save_posted_journal(&mut self, journal: &JournalEntry) -> Result<(), RepositoryError> {
+        async fn save_posted_journal(&mut self, journal: &JournalEntry) -> Result<(), RepositoryError> {
             if journal.status != JournalStatus::Posted {
                 return Err(RepositoryError::new("invalid_status", "only posted journals can be persisted here"));
             }
-            *self.journal = journal.clone();
+            self.journal = journal.clone();
+            Ok(())
+        }
+        async fn commit(mut self: Box<Self>) -> Result<(), RepositoryError> {
+            *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone();
+            self.finished = true;
+            Ok(())
+        }
+        async fn rollback(mut self: Box<Self>) -> Result<(), RepositoryError> {
+            self.finished = true;
             Ok(())
         }
     }
 
+    #[async_trait::async_trait]
     impl AccountingUnitOfWork for MemoryUnitOfWork {
-        fn with_transaction<T, F>(&self, operation: F) -> Result<T, ApplicationError>
-        where
-            F: FnOnce(&mut dyn JournalPostingTransaction) -> Result<T, ApplicationError>,
-        {
-            // A staged copy models commit-on-Ok and rollback-on-Err.
-            let mut staged = self.journal.borrow().clone();
-            let result = {
-                let mut tx = MemoryTransaction {
-                    journal: &mut staged,
-                    chart: &self.chart,
-                    period: self.period,
-                };
-                operation(&mut tx)
-            };
-            if result.is_ok() {
-                *self.journal.borrow_mut() = staged;
-            }
-            result
+        async fn begin_transaction(&self) -> Result<Box<dyn JournalPostingTransaction>, RepositoryError> {
+            let journal = self.journal.lock().expect("memory store mutex poisoned").clone();
+            Ok(Box::new(MemoryTransaction {
+                journal, store: Arc::clone(&self.journal), chart: self.chart.clone(),
+                period: self.period, finished: false,
+            }))
         }
     }
 
@@ -190,27 +200,27 @@ mod tests {
 
     fn memory_uow(journal: JournalEntry) -> MemoryUnitOfWork {
         MemoryUnitOfWork {
-            journal: RefCell::new(journal),
+            journal: Arc::new(Mutex::new(journal)),
             chart: fixture_chart(),
             period: FiscalPeriod::new(1404, None),
         }
     }
 
-    #[test]
-    fn posts_valid_draft_and_returns_application_dto() {
+    #[tokio::test]
+    async fn posts_valid_draft_and_returns_application_dto() {
         let uow = memory_uow(fixture_journal());
         let command = JournalCommands::new(
             &uow, AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
-        let result = command.post_draft("actor-1", "journal-1").unwrap();
+        let result = command.post_draft("actor-1", "journal-1").await.unwrap();
         assert_eq!(result.status, "posted");
         assert_eq!(result.line_count, 2);
-        assert_eq!(uow.journal.borrow().status, JournalStatus::Posted);
+        assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Posted);
     }
 
-    #[test]
-    fn invalid_journal_rolls_back_without_mutating_draft() {
+    #[tokio::test]
+    async fn invalid_journal_rolls_back_without_mutating_draft() {
         let mut journal = fixture_journal();
         journal.lines[1].credit = Money::new(900, Currency::Irr, 0).unwrap();
         let uow = memory_uow(journal);
@@ -218,26 +228,26 @@ mod tests {
             &uow, AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
-        let result = command.post_draft("actor-1", "journal-1");
+        let result = command.post_draft("actor-1", "journal-1").await;
         assert!(matches!(result, Err(ApplicationError::PostingValidation(errors)) if errors.iter().any(|e| matches!(e, ValidationError::Unbalanced { .. }))));
-        assert_eq!(uow.journal.borrow().status, JournalStatus::Draft);
+        assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Draft);
     }
 
-    #[test]
-    fn authorization_failure_does_not_open_or_change_journal() {
+    #[tokio::test]
+    async fn authorization_failure_does_not_open_or_change_journal() {
         let uow = memory_uow(fixture_journal());
         let command = JournalCommands::new(
             &uow, DenyPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
-        assert!(matches!(command.post_draft("actor-1", "journal-1"), Err(ApplicationError::Authorization(_))));
-        assert_eq!(uow.journal.borrow().status, JournalStatus::Draft);
+        assert!(matches!(command.post_draft("actor-1", "journal-1").await, Err(ApplicationError::Authorization(_))));
+        assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Draft);
     }
 
-    #[test]
-    fn locked_fiscal_period_rejects_posting_and_rolls_back() {
+    #[tokio::test]
+    async fn locked_fiscal_period_rejects_posting_and_rolls_back() {
         let uow = MemoryUnitOfWork {
-            journal: RefCell::new(fixture_journal()),
+            journal: Arc::new(Mutex::new(fixture_journal())),
             chart: fixture_chart(),
             period: FiscalPeriod::new(1404, Some(JalaliDate::new(1404, 9, 10).unwrap())),
         };
@@ -245,13 +255,13 @@ mod tests {
             &uow, AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
-        let result = command.post_draft("actor-1", "journal-1");
+        let result = command.post_draft("actor-1", "journal-1").await;
         assert!(matches!(result, Err(ApplicationError::PostingValidation(errors)) if errors.iter().any(|e| matches!(e, ValidationError::LockedPeriod))));
-        assert_eq!(uow.journal.borrow().status, JournalStatus::Draft);
+        assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Draft);
     }
 
-    #[test]
-    fn already_posted_journal_cannot_be_posted_twice() {
+    #[tokio::test]
+    async fn already_posted_journal_cannot_be_posted_twice() {
         let mut journal = fixture_journal();
         journal.status = JournalStatus::Posted;
         let uow = memory_uow(journal);
@@ -259,6 +269,6 @@ mod tests {
             &uow, AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
-        assert!(matches!(command.post_draft("actor-1", "journal-1"), Err(ApplicationError::JournalAlreadyPosted { .. })));
+        assert!(matches!(command.post_draft("actor-1", "journal-1").await, Err(ApplicationError::JournalAlreadyPosted { .. })));
     }
 }
