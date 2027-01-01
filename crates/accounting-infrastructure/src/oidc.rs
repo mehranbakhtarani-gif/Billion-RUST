@@ -231,6 +231,12 @@ fn verify_with_jwks(
     if !algorithm_is_allowed(header.alg) {
         return Err(TokenValidationError::Invalid);
     }
+    // Verification keys come only from the configured issuer JWKS, never from JWT headers.
+    if header.jku.is_some() || header.jwk.is_some() || header.x5u.is_some()
+        || header.x5c.is_some() || header.x5t.is_some() || header.x5t_s256.is_some()
+    {
+        return Err(TokenValidationError::Invalid);
+    }
     if matches!(header.typ.as_deref(), Some(typ) if typ != "JWT" && typ != "at+jwt") {
         return Err(TokenValidationError::Invalid);
     }
@@ -370,6 +376,13 @@ IAjtN0AWsePJwGo26X+H/CvJJW+5KKm/JG0v3PYZXW/9VO69hF9zOCrP6WrP8hfQ
 
     #[test]
     fn rejects_symmetric_algorithms_and_missing_key_id() {
+        let mut no_kid_header = Header::new(Algorithm::RS256);
+        let no_kid_token = encode(&no_kid_header, &serde_json::json!({"iss":"https://issuer.example","sub":"x","aud":"billion-api","exp":jsonwebtoken::get_current_timestamp()+300}), &EncodingKey::from_rsa_pem(TEST_PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        assert_eq!(verify_with_jwks(&no_kid_token, &jwks(), "https://issuer.example", "billion-api"), Err(TokenValidationError::Invalid));
+        no_kid_header.kid = Some("test-key-1".into());
+        no_kid_header.jku = Some("https://attacker.example/jwks".into());
+        let remote_key_token = encode(&no_kid_header, &serde_json::json!({"iss":"https://issuer.example","sub":"x","aud":"billion-api","exp":jsonwebtoken::get_current_timestamp()+300}), &EncodingKey::from_rsa_pem(TEST_PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        assert_eq!(verify_with_jwks(&remote_key_token, &jwks(), "https://issuer.example", "billion-api"), Err(TokenValidationError::Invalid));
         let mut header = Header::new(Algorithm::HS256);
         header.kid = Some("test-key-1".into());
         let token = encode(&header, &serde_json::json!({"iss":"https://issuer.example","sub":"x","aud":"billion-api","exp":jsonwebtoken::get_current_timestamp()+300}), &EncodingKey::from_secret(b"not-a-production-secret")).unwrap();
