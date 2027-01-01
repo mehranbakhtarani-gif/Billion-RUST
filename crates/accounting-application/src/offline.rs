@@ -237,6 +237,6 @@ mod tests {
             payload_hash: [7; 32], encrypted_payload: vec![1, 2, 3], device_signature: vec![0; 64], dependencies: vec![],
         };
         assert_eq!(envelope.payload_hash, [7; 32]);
-        assert!(envelope.encrypted_payload.len() > 0);
+        assert!(!envelope.encrypted_payload.is_empty());
     }
 }
