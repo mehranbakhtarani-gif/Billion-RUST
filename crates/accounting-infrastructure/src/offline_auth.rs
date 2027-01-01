@@ -177,6 +177,7 @@ impl Ed25519OfflineGrantIssuer {
         Ok(Self { key_id, signing_key, max_lifetime_seconds })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn issue(
         &self,
         tenant_id: &str,
