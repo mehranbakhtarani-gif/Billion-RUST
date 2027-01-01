@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use accounting_application::{
  dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
- ports::{BearerIdentityVerifier, AuthenticationError, TenantIdentityRepository, VerifiedIdentity},
+ ports::{BearerIdentityVerifier, AuthenticationError, TenantIdentityRepository},
  queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
  AccountingReadRepository,
 };
@@ -163,7 +163,7 @@ impl From<TrialBalanceReportDto> for ApiTrialBalanceResponse {
 mod tests {
  use super::*;
  use async_trait::async_trait;
- use accounting_application::{context::AuthenticatedContext,ports::{LedgerRecord,RepositoryError},AccountingReadRepository};
+ use accounting_application::{context::AuthenticatedContext,ports::{LedgerRecord,RepositoryError,VerifiedIdentity},AccountingReadRepository};
  use accounting_domain::{account::ChartOfAccounts,date::JalaliDate};
  use axum::{body::Body,http::Request};
  use tower::ServiceExt;
