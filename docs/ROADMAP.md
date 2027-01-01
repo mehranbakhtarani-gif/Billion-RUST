@@ -601,8 +601,12 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [x] افزودن `rewrapWorkspaceKey()` برای اعتبارسنجی هر دو passphrase و مشتق‌سازی KEK قدیمی/جدید از saltهای مربوط.
 - [x] تست حفظ هویت DEK، بازشدن با گذرواژهٔ جدید، رد گذرواژهٔ قدیمی روی envelope جدید، رد context/passphrase اشتباه و عدم تغییر envelope قبلی.
 - [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
-- [ ] اتصال rewrap به persistence با compare-and-swap اتمیک؛ جلوگیری از overwrite هم‌زمان و هماهنگی چندتبری هنوز انجام نشده است.
-- [ ] اتصال عملیات به lifecycle نشست و افزودن تست crash/race برای تعویض envelope ذخیره‌شده.
+- [x] افزودن `replaceKeyEnvelopeIfMatches()` با تراکنش read-write و مقایسهٔ تمام فیلدها/بایت‌های envelope؛ rewrap هم‌زمان نمی‌تواند envelope تازه‌تر را بی‌صدا overwrite کند.
+- [x] اتصال rewrap به `WorkspaceKeyLifecycle.rewrapFromStore()`؛ workspace پیش از عملیات قفل و به تب‌های دیگر اعلام می‌شود و پس از موفقیت همچنان locked می‌ماند تا unlock با گذرواژهٔ جدید انجام شود.
+- [x] افزودن API به `WorkspacePwaRuntime` و export عمومی primitive/vault.
+- [x] افزودن تست حفظ DEK و ciphertext رکورد، رد گذرواژهٔ قبلی، رد passphrase نادرست و جلوگیری از overwrite با expected envelope قدیمی.
+- [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
+- [ ] تست browser-level برای دو تب واقعی که هم‌زمان rewrap را آغاز می‌کنند؛ CAS درون IndexedDB فعلاً لایهٔ اتمیک ذخیره را پوشش می‌دهد.
 - [ ] بررسی مستقل nonce lifecycle، KDF production parameters و امنیت چرخهٔ گذرواژه پیش از production.
 
-این مرحله فقط primitive و orchestration رمزنگاری را اضافه می‌کند؛ هنوز API کامل تغییر گذرواژه در IndexedDB/runtime نیست. UI محصول تغییری نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+این مرحله primitive، orchestration، تعویض اتمیک envelope در IndexedDB و اتصال runtime را اضافه می‌کند؛ تست مرورگر چندتب واقعی و بررسی امنیتی مستقل هنوز باقی است. UI محصول تغییری نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
