@@ -28,6 +28,7 @@ export interface WorkspacePwaRuntime {
   readonly state: WorkspaceKeySessionState;
   createAndActivate(passphrase: Uint8Array, context: KeyEnvelopeContext): Promise<void>;
   unlockFromStore(passphrase: Uint8Array, context: KeyEnvelopeContext): Promise<void>;
+  rewrapFromStore(currentPassphrase: Uint8Array, newPassphrase: Uint8Array, context: KeyEnvelopeContext): Promise<void>;
   lock(): void;
   dispose(): void;
 }
@@ -83,6 +84,10 @@ export async function createWorkspacePwaRuntime(
       async unlockFromStore(passphrase, context) {
         assertActive();
         await lifecycle!.unlockFromStore(passphrase, context, kdf, cryptoProvider);
+      },
+      async rewrapFromStore(currentPassphrase, newPassphrase, context) {
+        assertActive();
+        await lifecycle!.rewrapFromStore(currentPassphrase, newPassphrase, context, kdf, cryptoProvider);
       },
       lock() {
         assertActive();
