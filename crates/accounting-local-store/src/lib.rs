@@ -96,7 +96,9 @@ fn valid_envelope(e: &LocalOperationEnvelope) -> bool {
         && !e.aggregate_type.trim().is_empty()
         && !e.aggregate_id.trim().is_empty()
         && e.aggregate_revision > 0
+        && e.aggregate_revision <= i64::MAX as u64
         && e.device_sequence > 0
+        && e.device_sequence <= i64::MAX as u64
         && e.schema_version > 0
         && !e.encrypted_payload.is_empty()
 }
