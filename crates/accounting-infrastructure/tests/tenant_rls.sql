@@ -17,7 +17,7 @@ GRANT UPDATE (status, posted_by, posted_at, updated_at, version)
 GRANT INSERT ON audit_events TO billion_runtime_test;
 GRANT INSERT, UPDATE ON command_idempotency TO billion_runtime_test;
 
-DO $
+DO $$
 DECLARE
     is_superuser BOOLEAN;
     bypasses_rls BOOLEAN;
@@ -37,12 +37,12 @@ BEGIN
         RAISE EXCEPTION 'runtime role has forbidden PostgreSQL privileges or owns relations';
     END IF;
 END;
-$;
+$$;
 
 SET ROLE billion_runtime_test;
 SET app.tenant_id = '00000000-0000-0000-0000-0000000000a1';
 
-DO $
+DO $$
 DECLARE visible_count INTEGER;
 BEGIN
     SELECT count(*) INTO visible_count FROM tenants;
@@ -69,7 +69,7 @@ BEGIN
         RAISE EXCEPTION 'tenant B should see only its own tenant row, saw %', visible_count;
     END IF;
 END;
-$;
+$$;
 
 RESET ROLE;
 RESET app.tenant_id;
