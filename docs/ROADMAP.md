@@ -147,11 +147,12 @@
 - [ ] رمزنگاری کامل پایگاه داده native در سطح فایل/صفحات، شامل metadata و indexها؛ رمزنگاری payload به‌تنهایی کافی نیست.
 - [ ] پیاده‌سازی adapter مرورگر با IndexedDB و WebCrypto، اگر Browser/PWA در ماتریس هدف باشد.
 - [ ] انتخاب و ادغام فناوری رمزنگاری native مانند SQLCipher یا جایگزین بررسی‌شده، پس از بررسی سازگاری، build و مجوز توزیع.
-- [ ] حذف یا محدودکردن مسیرهای عمومی مانند `from_pool` که می‌توانند initialization و integrity check را دور بزنند.
+- [x] حذف مسیر عمومی `from_pool` و accessor عمومی `pool()` تا مصرف‌کننده نتواند store را با pool فاقد initialization/integrity check بسازد یا مستقیماً از مرز store عبور کند.
 - [ ] طراحی و پیاده‌سازی key lifecycle: تولید، unlock، نگهداری امن، چرخش، بازیابی و انتقال دستگاه.
 - [ ] اتصال کلیدها به OS keystore/secure enclave یا سازوکار امن متناسب با پلتفرم.
 - [ ] تعریف سیاست گذرواژه/credential مقاوم در برابر brute-force آفلاین؛ PIN کوتاه به‌تنهایی کافی نیست.
-- [ ] پیاده‌سازی schema versioning و migration محلی امن و قابل بازگشت.
+- [x] افزودن نسخه schema محلی با `PRAGMA user_version` و migration اولیه تراکنشی از دیتابیس‌های legacy بدون نسخه؛ نسخه‌های آینده ناشناخته fail-closed رد می‌شوند. تست حفظ داده در adoption و رد نسخه آینده اضافه شده است.
+- [ ] افزودن migrationهای نسخه‌دار بعدی همراه با آزمون upgrade از هر نسخه پشتیبانی‌شده و سیاست rollback/backup قبل از migration.
 - [ ] پیاده‌سازی backup رمزنگاری‌شده، سازگار با WAL، نسخه‌دار و integrity/authenticity-checked.
 - [ ] پیاده‌سازی restore اتمیک، اعتبارسنجی قبل از جایگزینی، جلوگیری از overwrite مخرب و rollback.
 - [ ] افزودن تست wrong-key، tamper، crash، corruption، disk-full، restore و key recovery.
@@ -226,7 +227,7 @@
 - هسته Domain، بخش عمده Application، زیرساخت PostgreSQL، API اولیه، OIDC verifier، Server runtime و بخش اولیه local store پیاده‌سازی شده‌اند.
 - دو اجرای CI روی HEAD `973779ffa1e59b7ed11a886debedb97ca121153e` موفق‌اند.
 - PR شماره 1 باز و Draft است و هنوز نباید merge شود.
-- Local store هنوز رمزنگاری کامل فایل پایگاه داده، مدیریت کامل کلید، backup/restore و migration نسخه‌دار محلی ندارد.
+- Local store اکنون schema version 1 و مسیر adoption تراکنشی از schema قدیمیِ بدون نسخه دارد؛ migrationهای بعدی و سیاست rollback هنوز تکمیل نشده‌اند. رمزنگاری کامل فایل پایگاه داده، مدیریت کامل کلید و backup/restore همچنان پیاده‌سازی نشده‌اند.
 - پیاده‌سازی کامل sync چنددستگاهی و پذیرش نهایی سمت سرور هنوز تمام نشده است.
 - frontend اجرایی هنوز ساخته نشده است؛ فعلاً قرارداد و مشخصات طراحی وجود دارد.
 - ماتریس پلتفرم‌های کلاینت هنوز باید با تصمیم محصول مشخص شود.
@@ -235,8 +236,8 @@
 
 1. تعیین پلتفرم‌های هدف (Browser/PWA، Desktop، Mobile یا ترکیب آن‌ها).
 2. بر اساس پاسخ، نهایی‌کردن تصمیم ذخیره‌سازی و رمزنگاری محلی برای هر پلتفرم.
-3. تکمیل یک زیرمحور محلی به‌صورت مستقل: حذف مسیرهای bypass، schema versioning و سپس طراحی key lifecycle.
-4. اضافه‌کردن تست‌های خرابی/بازیابی و backup/restore.
+3. طراحی key lifecycle متناسب با ماتریس پلتفرم، پس از تعیین target clients.
+4. تکمیل تست‌های tamper/corruption و سپس طراحی backup/restore امن.
 5. پس از تثبیت قراردادهای هر قابلیت، به‌روزرسانی همین Roadmap و `ui-spec/PRESENTATION.md`.
 
 ## 13. سوابق تغییر این Roadmap
@@ -244,4 +245,5 @@
 | تاریخ | تغییر |
 |---|---|
 | 2027-01-01 | ایجاد نسخه اولیه Roadmap بر اساس تاریخچه PR، کد شاخه کاری، اسناد مهاجرت و نتیجه CI روی HEAD ثبت‌شده. |
+| 2027-01-01 | حذف مسیرهای عمومی دسترسی مستقیم به SQLite pool؛ افزودن schema version 1 و migration تراکنشی برای دیتابیس‌های legacy بدون نسخه؛ افزودن تست حفظ داده و رد نسخه schema ناشناخته. CI این تغییر هنوز در حال اجراست. |
 
