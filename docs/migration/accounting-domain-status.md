@@ -16,7 +16,7 @@ Last updated: 2027-01-01
 | Presentation boundary | Architecture documented | UI remains replaceable; operational `ui-spec/` and screen inventory are future work |
 | Target architecture and repository hygiene | Documented | Layer boundaries, no runtime demo data, file-removal criteria and technology selection principles |
 | Application layer / use cases | Implemented; CI passed | Async read, party-directory, authorization and transaction ports; trial balance, financial statements, party attribution and atomic draft posting |
-| Infrastructure / PostgreSQL adapter | Implemented; restricted-role PostgreSQL 17 CI passed | SQLx tenant-scoped reads, party directory, transactional advisory-lock protocol, atomic posting/audit, rollback, tenant A/B isolation and pooled context reset under a non-owner LOGIN role |
+| API / Axum adapter | Initial read slice implemented; CI validation pending | Provider-neutral bearer-verifier contract, tenant membership/permission resolution, protected trial-balance endpoint, public liveness and exact decimal-string money serialization; concrete OIDC verifier and runtime bootstrap are not implemented |\n| Infrastructure / PostgreSQL adapter | Implemented; restricted-role PostgreSQL 17 CI passed | SQLx tenant-scoped reads, party directory, transactional advisory-lock protocol, atomic posting/audit, rollback, tenant A/B isolation and pooled context reset under a non-owner LOGIN role |
 | Versioned PostgreSQL migrations | Implemented; PostgreSQL 17 CI passed | Embedded SQLx migrator, dedicated migration runner, `_sqlx_migrations` version/checksum tracking and repeat-run no-op check |
 | Signed numeric boundaries | Implemented; PostgreSQL 17 CI passed | `Money::parse` and PostgreSQL numeric decoding cover full signed `i128`; `NUMERIC(39,0)` boundary round-trip integration coverage |
 | Journal posting idempotency | Implemented; CI passed on prior slice | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request integration test included |
@@ -34,6 +34,7 @@ Last updated: 2027-01-01
 7. No runtime demo/sample business data is permitted. Synthetic values are allowed only in isolated automated tests.
 8. The operating model is multi-user/multi-device with a central authoritative PostgreSQL ledger and offline draft capture.
 9. Axum + Tokio + SQLx are the selected Rust API/runtime/database integration technologies. Authentication provider and hosting remain undecided.
+10. The API currently exposes only liveness and a permission-protected trial-balance read. No production OIDC verifier, listener/bootstrap, browser BFF, readiness route or write endpoint exists.
 
 ## Application async contract migration
 
@@ -68,3 +69,14 @@ Last updated: 2027-01-01
 - Applied migration files are immutable; future schema changes require a new increasing version file.
 - `Money::parse` now uses an unsigned intermediate so the full `i128::MIN` negative magnitude is representable; positive/negative overflow is rejected.
 - SQLx numeric decoding remains exact text-to-`i128`. PostgreSQL 17 CI passed tests for both signed boundaries, adjacent overflow values and PostgreSQL `NUMERIC(39,0)` round trips.
+
+
+## HTTP API boundary
+
+- `crates/accounting-api` is a Presentation adapter and depends on Application and Domain contracts; it does not depend on SQLx or PostgreSQL implementations.
+- `IdentityAuthenticator` is an injected provider-neutral contract. Only a concrete OIDC adapter that validates signature, issuer, audience, expiry, not-before, allowed algorithms and trusted JWKS may return `VerifiedIdentity`.
+- Application owns `TenantIdentityRepository`; PostgreSQL resolves exact issuer + subject to an active local user and active tenant membership under transaction-local RLS scope, then reads current permission keys from the database.
+- `GET /v1/tenants/{tenant_id}/reports/trial-balance` requires `ledger.trial_balance.read`. Draft and closing-entry inclusion are denied unless their additional permissions are present.
+- `GET /health/live` is public and reports process liveness only; it is not a database readiness check.
+- Monetary minor units are serialized as decimal strings, not JSON numbers, to preserve exact `i128` values in JavaScript clients.
+- No concrete OIDC provider, token verifier, runtime listener, deployment configuration, browser BFF/cookie flow, CSRF layer or write endpoint has been added. No production or sample business data was seeded.
