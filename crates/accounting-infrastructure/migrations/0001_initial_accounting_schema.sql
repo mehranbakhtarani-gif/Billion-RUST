@@ -189,6 +189,7 @@ CREATE INDEX audit_events_actor_idx ON audit_events(tenant_id, actor_user_id, oc
 -- These policies provide tenant isolation; the service MUST separately verify
 -- active membership and permission for every command/query. Never expose the
 -- runtime DB role or allow clients to set these PostgreSQL session variables.
+ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_roles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_role_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_memberships ENABLE ROW LEVEL SECURITY;
@@ -201,6 +202,9 @@ ALTER TABLE document_sequences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE command_idempotency ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 
+CREATE POLICY tenants_isolation ON tenants
+    USING (id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
+    WITH CHECK (id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
 CREATE POLICY tenant_roles_isolation ON tenant_roles
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
@@ -234,3 +238,50 @@ CREATE POLICY command_idempotency_isolation ON command_idempotency
 CREATE POLICY audit_events_isolation ON audit_events
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
+
+-- Posted journals are immutable. Corrections must be represented by separately
+-- authorized reversal/correction journals; never rewrite posted history.
+CREATE FUNCTION reject_posted_journal_header_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.status = 'posted' THEN
+        RAISE EXCEPTION 'posted journal % is immutable', OLD.id
+            USING ERRCODE = '55000';
+    END IF;
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+CREATE TRIGGER journal_entries_posted_immutable
+BEFORE UPDATE OR DELETE ON journal_entries
+FOR EACH ROW EXECUTE FUNCTION reject_posted_journal_header_mutation();
+
+CREATE FUNCTION reject_posted_journal_line_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    old_status TEXT;
+    new_status TEXT;
+BEGIN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+        SELECT status INTO old_status FROM journal_entries
+        WHERE tenant_id = OLD.tenant_id AND id = OLD.journal_id;
+        IF old_status = 'posted' THEN
+            RAISE EXCEPTION 'lines of posted journal % are immutable', OLD.journal_id
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+        SELECT status INTO new_status FROM journal_entries
+        WHERE tenant_id = NEW.tenant_id AND id = NEW.journal_id;
+        IF new_status = 'posted' THEN
+            RAISE EXCEPTION 'cannot add or move lines into posted journal %', NEW.journal_id
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+CREATE TRIGGER journal_lines_posted_immutable
+BEFORE INSERT OR UPDATE OR DELETE ON journal_lines
+FOR EACH ROW EXECUTE FUNCTION reject_posted_journal_line_mutation();
