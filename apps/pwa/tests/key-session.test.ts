@@ -27,13 +27,13 @@ describe("workspace key session", () => {
     const session = new WorkspaceKeySession();
 
     expect(session.state).toBe("locked");
-    expect(() => session.getKey()).toThrow("locked");
+    await expect(session.withKey(() => undefined)).rejects.toThrow("locked");
     session.activate(created.key);
     expect(session.state).toBe("unlocked");
-    expect(session.getKey()).toBe(created.key);
+    expect(await session.withKey((key) => key)).toBe(created.key);
     session.lock();
     expect(session.state).toBe("locked");
-    expect(() => session.getKey()).toThrow("locked");
+    await expect(session.withKey(() => undefined)).rejects.toThrow("locked");
   });
 
   it("does not allow an unlock that finishes after lock to reactivate the session", async () => {
@@ -52,7 +52,7 @@ describe("workspace key session", () => {
 
     await expect(pending).rejects.toThrow("superseded");
     expect(session.state).toBe("locked");
-    expect(() => session.getKey()).toThrow("locked");
+    await expect(session.withKey(() => undefined)).rejects.toThrow("locked");
   });
 
   it("makes the latest unlock authoritative when unlock requests overlap", async () => {
@@ -75,7 +75,7 @@ describe("workspace key session", () => {
 
     await expect(first).rejects.toThrow("superseded");
     expect(session.state).toBe("unlocked");
-    expect(session.getKey().extractable).toBe(false);
+    expect(await session.withKey((key) => key.extractable)).toBe(false);
   });
   it("aborts an active key lease and rejects its result when locked", async () => {
     const key = (await createWorkspaceKey(
@@ -95,7 +95,7 @@ describe("workspace key session", () => {
     expect(signal.aborted).toBe(true);
     finish("must-not-be-accepted");
     await expect(pending).rejects.toThrow("invalidated");
-    expect(() => session.getKey()).toThrow("locked");
+    await expect(session.withKey(() => undefined)).rejects.toThrow("locked");
   });
 
   it("rejects new key leases while locked", async () => {
