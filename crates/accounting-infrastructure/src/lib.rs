@@ -1211,9 +1211,10 @@ impl SyncValidationRepository for PgSyncValidationRepository {
         let rows = database(sqlx::query(
             "SELECT id::text AS id FROM parties WHERE tenant_id=$1 AND is_active=TRUE"
         ).bind(tenant).fetch_all(&mut *tx).await)?;
-        let mut known_party_ids = std::collections::BTreeSet::new();
+        let mut known_party_ids = std::collections::BTreeSet::<String>::new();
         for row in rows {
-            known_party_ids.insert(database(row.try_get("id"))?);
+            let party_id: String = database(row.try_get("id"))?;
+            known_party_ids.insert(party_id);
         }
         database(tx.commit().await)?;
         Ok(SyncValidationContext {
@@ -1266,8 +1267,11 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                 let party_rows = database(sqlx::query(
                     "SELECT id::text AS id FROM parties WHERE tenant_id=$1 AND is_active=TRUE"
                 ).bind(tenant).fetch_all(&mut *tx).await)?;
-                let mut known_parties = std::collections::BTreeSet::new();
-                for row in party_rows { known_parties.insert(database(row.try_get("id"))?); }
+                let mut known_parties = std::collections::BTreeSet::<String>::new();
+                for row in party_rows {
+                    let party_id: String = database(row.try_get("id"))?;
+                    known_parties.insert(party_id);
+                }
                 let unknown_party = journal.lines.iter().any(|line| line.party_id.as_ref()
                     .is_some_and(|id| !known_parties.contains(id)));
                 let invalid_dimensions = journal.lines.iter().any(|line| {
