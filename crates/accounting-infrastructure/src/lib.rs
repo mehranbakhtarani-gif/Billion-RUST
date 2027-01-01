@@ -1303,9 +1303,12 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                     let duplicate: bool = database(sqlx::query_scalar(
                         "SELECT EXISTS (
                             SELECT 1 FROM journal_entries
-                            WHERE tenant_id=$1 AND (id=$2 OR document_number=$3)
+                            WHERE tenant_id=$1
+                              AND (id=$2 OR (fiscal_year=$3 AND document_number=$4))
                         )"
-                    ).bind(tenant).bind(journal_id).bind(&journal.document_number)
+                    ).bind(tenant).bind(journal_id)
+                     .bind(i16::try_from(journal.date.year).map_err(|_| repository_error("invalid_fiscal_year", "fiscal year is invalid"))?)
+                     .bind(&journal.document_number)
                      .fetch_one(&mut *tx).await)?;
                     if duplicate {
                         final_decision = SyncTerminalDecision::Conflict { code: "central_journal_or_document_exists".into() };
