@@ -116,3 +116,16 @@ This is not an approved production envelope or completed key lifecycle. The KEK 
 - Added `apps/pwa/src/key-vault.ts` to orchestrate enrollment and unlock against the existing KDF Worker contract: enrollment generates a fresh 16-byte salt, derives the KEK, wraps a new DEK and returns a non-extractable active DEK; unlock derives the KEK from the envelope's stored salt and authenticates the expected tenant/device/envelope context before returning a non-extractable DEK.
 - The orchestration accepts UTF-8 passphrase bytes and caps input at 1024 bytes. It intentionally does not finalize Unicode normalization or enforce the proposed 12-character enrollment policy; those remain policy decisions. Unit tests use a clearly test-only SHA-256 KDF substitute to exercise orchestration and wrong-passphrase behavior; production KDF remains the Rust/WASM Argon2id Worker.
 - The caller must persist the returned envelope through `IndexedDbLocalStore.putKeyEnvelope` and supply its expected context on unlock. Automatic persistence, session lock state, multi-tab lock propagation, recovery and rotation are not yet implemented.
+
+
+## In-memory session prototype — 2027-01-01
+
+A narrow session holder now exists at `apps/pwa/src/key-session.ts`:
+
+- Holds the active non-extractable AES-GCM DEK handle only in memory; no passphrase, KEK or raw DEK bytes are retained by the session object.
+- Exposes explicit `locked`, `unlocking` and `unlocked` states, an access gate for the active key, and an explicit `lock()` operation that drops the active reference.
+- Uses a monotonically increasing generation token so a lock or newer unlock invalidates stale asynchronous unlock completions. A late result is rejected and cannot reactivate the session.
+- Supports activation of a newly enrolled non-extractable DEK without persisting the CryptoKey.
+- Unit tests cover access while locked, explicit lock, lock-during-unlock invalidation and overlapping unlock requests.
+
+This is an in-memory coordination primitive, not a complete application session/security boundary. Dropping a JavaScript reference is best-effort memory hygiene, not guaranteed zeroization; already-started operations using a copied key reference are not revoked. Idle timeout, abortable operation scopes, multi-tab lock broadcast, logout/tenant-switch integration, recovery, rotation, nonce policy and independent security review remain open. The ADR remains Proposed and the KDF parameters remain prototype-only.
