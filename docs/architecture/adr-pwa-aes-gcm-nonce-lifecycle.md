@@ -80,3 +80,20 @@ An isolated allocator prototype has been added to IndexedDB schema v3:
 - Unit coverage exercises concurrent allocation from two database connections, close/reopen persistence, missing namespaces, duplicate initialization and exhausted state.
 
 This is deliberately not wired into `encryptRecord()` or key wrapping. Current DEK envelope v1 does not authenticate `generationId` or the random prefix, and existing records have no key-generation AAD. Therefore this prototype demonstrates the storage primitive only; it does not yet establish nonce uniqueness for production encryption or protect against rollback/restore. Envelope v2, authenticated generation metadata, allocator lifecycle integration and anti-rollback/restore policy remain prerequisites.
+
+
+## Required v2 integration and migration sequence (design clarification, 2027-01-02)
+
+The allocator prototype must not be attached to the current DEK in place. Existing v1 records were encrypted with random nonces and record AAD that does not contain a key-generation identifier. Starting a deterministic counter namespace under the same DEK could overlap with a previously used random nonce. Therefore the v1 DEK cannot simply be assigned a new prefix/counter and continue encrypting.
+
+The safe migration boundary is a fresh DEK generation:
+
+1. Introduce a versioned key-generation descriptor containing an opaque, immutable `generationId` and a four-byte nonce prefix. Generate both before wrapping the new DEK. The prefix is not generated independently by the IndexedDB allocator.
+2. Define envelope v2 so the descriptor is included in canonical AAD alongside tenant, device, envelope identity, KDF identifier and parameters. Validate exact lengths, canonical identifiers and version before KDF/decrypt work. Envelope v1 remains a read-only compatibility format; do not silently rewrite its meaning.
+3. Initialize the IndexedDB nonce namespace with the exact `generationId` and prefix from the descriptor using insert-only semantics. Reject an existing namespace whose prefix differs. The envelope authentication must succeed before that generation can be activated for writes.
+4. Define record envelope v2 and include `generationId` in record AAD. The record encryption boundary receives an opaque generation-bound allocator capability, not a caller-supplied nonce or arbitrary generation string. Decryption dispatches by record version and preserves v1 AAD exactly for legacy reads.
+5. Migrate by staged DEK rotation: keep the v1 generation read-only; create and persist the v2 envelope and nonce namespace; decrypt each legacy record under v1 and encrypt it under the fresh v2 DEK with an allocated v2 nonce; verify every migrated record and all revision/outbox/metadata coverage; atomically switch the active-generation pointer only after verification. Retain the old generation and recovery manifest until cutover is durable and rollback policy permits retirement.
+6. A crash before cutover resumes or discards the staged generation without enabling writes on it until its nonce state and manifest are verified. A crash after cutover must never reactivate the old generation for writes. If rollback/restore makes the v2 counter high-water uncertain, v2 writes remain disabled and a fresh generation plus staged re-encryption is required.
+7. KEK rewrap of a v2 envelope must preserve the exact generation descriptor and DEK while authenticating the descriptor again under the new KEK. It must not reset or recreate nonce state. Rewrap retries must use a fresh wrapping nonce under the new KEK.
+
+The migration is not complete until tests cover mixed v1/v2 reads, v2 writes, envelope tampering, mismatched namespace prefix, duplicate generation creation, crash at every staging/cutover boundary, quota failure, restore rollback, concurrent tabs, and exact preservation of source records. This design still requires independent cryptographic review, an approved per-DEK invocation budget, and real-browser durability testing before implementation can be called production-safe.
