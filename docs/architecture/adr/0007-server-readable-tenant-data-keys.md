@@ -33,6 +33,8 @@ Use envelope encryption with a server-managed tenant key-encryption key (KEK) in
 
 ## Consequences
 
-The current passcode-wrapped workspace key remains useful for local unlock, but it is not the server key-management mechanism. A KMS adapter, key metadata migration, versioned ciphertext envelope, enrollment/key-delivery flow, validation worker, and rotation/recovery tests are required before sync can move any operation from pending_validation to accepted.
+The current passcode-wrapped workspace key remains useful for local unlock, but it is not the server key-management mechanism. The target branch now contains a versioned ciphertext envelope with key IDs, tenant key metadata and validation-job migrations, a provider-neutral KMS unwrap port/AES-GCM decryptor, the Application validation use case, and a tenant-scoped PostgreSQL validation repository. CI also includes an isolated validator database role and an integration path for decrypt -> Domain validation -> central draft persistence.
 
-Until all of those components are available, every pushed operation remains pending_validation and is excluded from accepted-only pull.
+Still required are a concrete cloud KMS/HSM provider, production key metadata provisioning and delivery/rotation/recovery endpoints, a separately deployed worker process with operational retry/lease supervision, and full multi-device/rotation tests. The PostgreSQL adapter currently accepts only initial aggregate revision 1; later revisions remain conflicts until a revision-history protocol is delivered.
+
+Until the worker is deployed with a real tenant-key provider and key delivery is configured, pushed operations remain pending_validation and are excluded from accepted-only pull.
