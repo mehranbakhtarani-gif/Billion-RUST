@@ -92,6 +92,18 @@ impl SqliteLocalStore {
 
 fn db(_: sqlx::Error) -> LocalStoreError { LocalStoreError::StorageUnavailable }
 
+fn parse_local_state(value: &str) -> Result<LocalCommitState, LocalStoreError> {
+    match value {
+        "local_draft" => Ok(LocalCommitState::Draft),
+        "locally_committed_pending_sync" => Ok(LocalCommitState::CommittedPendingSync),
+        "sync_in_progress" => Ok(LocalCommitState::SyncInProgress),
+        "server_accepted" => Ok(LocalCommitState::ServerAccepted),
+        "conflict" => Ok(LocalCommitState::Conflict),
+        "rejected" => Ok(LocalCommitState::Rejected),
+        _ => Err(LocalStoreError::CorruptData),
+    }
+}
+
 fn valid_envelope(e: &LocalOperationEnvelope) -> bool {
     !e.tenant_id.trim().is_empty()
         && !e.actor_id.trim().is_empty()
@@ -124,7 +136,7 @@ impl LocalAccountingStore for SqliteLocalStore {
         &self, tenant_id: &str, aggregate_type: &str, aggregate_id: &str,
     ) -> Result<Option<PulledRecord>, LocalStoreError> {
         let row = sqlx::query(
-            "SELECT revision, payload_hash, encrypted_payload FROM local_aggregates
+            "SELECT revision, payload_hash, encrypted_payload, state FROM local_aggregates
              WHERE tenant_id=? AND aggregate_type=? AND aggregate_id=?
              ORDER BY revision DESC LIMIT 1"
         ).bind(tenant_id).bind(aggregate_type).bind(aggregate_id)
@@ -139,8 +151,41 @@ impl LocalAccountingStore for SqliteLocalStore {
                 revision: u64::try_from(revision).map_err(|_| LocalStoreError::CorruptData)?,
                 payload_hash,
                 encrypted_payload: r.try_get("encrypted_payload").map_err(db)?,
+                state: parse_local_state(&r.try_get::<String, _>("state").map_err(db)?)?,
             })
         }).transpose()
+    }
+
+    async fn list_latest_aggregates(
+        &self, tenant_id: &str, aggregate_type: &str, limit: usize,
+    ) -> Result<Vec<PulledRecord>, LocalStoreError> {
+        if limit == 0 || limit > 10_000 { return Err(LocalStoreError::InvalidEnvelope); }
+        let rows = sqlx::query(
+            "SELECT aggregate_id, revision, payload_hash, encrypted_payload, state
+             FROM (
+                SELECT aggregate_id, revision, payload_hash, encrypted_payload, state,
+                       ROW_NUMBER() OVER (PARTITION BY aggregate_id ORDER BY revision DESC) AS row_num
+                FROM local_aggregates
+                WHERE tenant_id=? AND aggregate_type=?
+             ) latest
+             WHERE row_num=1
+             ORDER BY aggregate_id
+             LIMIT ?"
+        ).bind(tenant_id).bind(aggregate_type).bind(limit as i64)
+         .fetch_all(&self.pool).await.map_err(db)?;
+        rows.into_iter().map(|row| {
+            let hash: Vec<u8> = row.try_get("payload_hash").map_err(db)?;
+            let payload_hash: [u8; 32] = hash.try_into().map_err(|_| LocalStoreError::CorruptData)?;
+            Ok(PulledRecord {
+                aggregate_type: aggregate_type.to_owned(),
+                aggregate_id: row.try_get("aggregate_id").map_err(db)?,
+                revision: u64::try_from(row.try_get::<i64, _>("revision").map_err(db)?)
+                    .map_err(|_| LocalStoreError::CorruptData)?,
+                payload_hash,
+                encrypted_payload: row.try_get("encrypted_payload").map_err(db)?,
+                state: parse_local_state(&row.try_get::<String, _>("state").map_err(db)?)?,
+            })
+        }).collect()
     }
 
     async fn save_local_draft(&self, envelope: &LocalOperationEnvelope) -> Result<(), LocalStoreError> {
@@ -268,7 +313,8 @@ impl LocalAccountingStore for SqliteLocalStore {
         let mut tx = self.pool.begin().await.map_err(db)?;
         for record in &page.records {
             if record.aggregate_type.trim().is_empty() || record.aggregate_id.trim().is_empty()
-                || record.revision == 0 || record.encrypted_payload.is_empty() {
+                || record.revision == 0 || record.encrypted_payload.is_empty()
+                || record.state != LocalCommitState::ServerAccepted {
                 return Err(LocalStoreError::InvalidEnvelope);
             }
             let existing = sqlx::query(
@@ -348,7 +394,7 @@ mod tests {
         assert_eq!(store.commit_local_operation(&item("op-2", 2, 1)).await, Err(LocalStoreError::StorageUnavailable));
         let page = SyncPullPage {
             records: vec![PulledRecord { aggregate_type:"party".into(), aggregate_id:"p1".into(),
-                revision:1, payload_hash:[4;32], encrypted_payload:vec![1,2] }],
+                revision:1, payload_hash:[4;32], encrypted_payload:vec![1,2], state:LocalCommitState::ServerAccepted }],
             next_cursor:Some("cursor-1".into()), has_more:false,
         };
         store.apply_pull_page("tenant", &page).await.unwrap();
