@@ -96,6 +96,8 @@ async fn issue_offline_grant(
             OfflineGrantCommandError::Forbidden => ApiError::forbidden(),
             OfflineGrantCommandError::InvalidRequest => ApiError::bad_request("invalid_offline_grant_request"),
             OfflineGrantCommandError::Repository(repository_error) => ApiError::from_repository(repository_error),
+            OfflineGrantCommandError::Signing(accounting_application::offline_authorization::OfflineAuthorizationError::InvalidGrant) =>
+                ApiError::bad_request("invalid_offline_grant_request"),
             OfflineGrantCommandError::Signing(_) => ApiError::internal(),
         })?;
     Ok(Json(grant))
