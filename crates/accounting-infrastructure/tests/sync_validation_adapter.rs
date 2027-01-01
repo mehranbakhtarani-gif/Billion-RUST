@@ -1,21 +1,131 @@
 use accounting_application::{
-    sync_validation::{SyncTerminalDecision, SyncValidationRepository},
+    ports::RepositoryError,
+    sync_validation::{
+        PendingSyncOperation, PayloadDecryptionError, SyncTerminalDecision,
+        SyncValidationContext, SyncValidationRepository, SyncValidationService,
+    },
 };
 use accounting_domain::{
     Currency, FiscalPeriod, JournalEntry, JournalLine, JournalStatus, JalaliDate, Money,
 };
-use accounting_infrastructure::PgSyncValidationRepository;
+use accounting_infrastructure::{
+    KmsBackedTenantPayloadDecryptor, PgSyncValidationRepository,
+    TenantDataKeyUnwrapper, TenantKeyUnwrapError,
+};
+use aes_gcm::{aead::{Aead, Payload}, Aes256Gcm, KeyInit, Nonce};
+use async_trait::async_trait;
 use sqlx::{postgres::PgPoolOptions, Row};
+use zeroize::Zeroizing;
 
 const TENANT_ID: &str = "00000000-0000-0000-0000-0000000000a1";
-const ACTOR_ID: &str = "00000000-0000-0000-0000-0000000000d4";
 const DEVICE_ID: &str = "00000000-0000-0000-0000-0000000000d9";
 const OPERATION_ID: &str = "00000000-0000-0000-0000-0000000000c1";
 const JOURNAL_ID: &str = "00000000-0000-0000-0000-0000000000c2";
 
+struct TestKeys;
+#[async_trait]
+impl TenantDataKeyUnwrapper for TestKeys {
+    async fn unwrap_tenant_data_key(
+        &self,
+        tenant_id: &str,
+        key_id: &str,
+    ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError> {
+        if tenant_id == TENANT_ID && key_id == "ci-test-key" {
+            Ok(Zeroizing::new([7u8; 32]))
+        } else {
+            Err(TenantKeyUnwrapError::KeyNotFound)
+        }
+    }
+}
+
+fn encrypted_journal_snapshot() -> Vec<u8> {
+    let plaintext = serde_json::to_vec(&serde_json::json!({
+        "id": JOURNAL_ID,
+        "document_number": "CI-OFFLINE-SYNC-1",
+        "date": "1404/09/20",
+        "description": "CI offline draft",
+        "status": "draft",
+        "lines": [
+            {
+                "account_code": "1", "description": "debit",
+                "debit_units": "100", "debit_currency": "IRR", "debit_scale": 0,
+                "credit_units": "0", "credit_currency": "IRR", "credit_scale": 0,
+                "party_id": null, "cost_center_id": null, "project_id": null
+            },
+            {
+                "account_code": "4", "description": "credit",
+                "debit_units": "0", "debit_currency": "IRR", "debit_scale": 0,
+                "credit_units": "100", "credit_currency": "IRR", "credit_scale": 0,
+                "party_id": null, "cost_center_id": null, "project_id": null
+            }
+        ]
+    })).unwrap();
+
+    let cipher = Aes256Gcm::new_from_slice(&[7u8; 32]).unwrap();
+    let nonce = [9u8; 12];
+    let mut aad = Vec::new();
+    aad.extend_from_slice(TENANT_ID.as_bytes());
+    aad.push(0);
+    aad.extend_from_slice(DEVICE_ID.as_bytes());
+    aad.push(0);
+    aad.extend_from_slice(OPERATION_ID.as_bytes());
+    let encrypted = cipher.encrypt(
+        Nonce::from_slice(&nonce),
+        Payload { msg: &plaintext, aad: &aad },
+    ).unwrap();
+
+    let key_id = b"ci-test-key";
+    let mut envelope = vec![2u8];
+    envelope.extend_from_slice(&(key_id.len() as u16).to_be_bytes());
+    envelope.extend_from_slice(key_id);
+    envelope.extend_from_slice(&nonce);
+    envelope.extend_from_slice(&encrypted);
+    envelope
+}
+
+#[derive(Clone)]
+struct PayloadInjectingRepository {
+    inner: PgSyncValidationRepository,
+    ciphertext: Vec<u8>,
+}
+
+#[async_trait]
+impl SyncValidationRepository for PayloadInjectingRepository {
+    async fn claim_pending(
+        &self,
+        tenant_id: &str,
+        worker_id: &str,
+        limit: usize,
+        lease_seconds: u32,
+    ) -> Result<Vec<PendingSyncOperation>, RepositoryError> {
+        let mut operations = self.inner.claim_pending(tenant_id, worker_id, limit, lease_seconds).await?;
+        for operation in &mut operations {
+            operation.encrypted_payload = self.ciphertext.clone();
+        }
+        Ok(operations)
+    }
+
+    async fn load_authoritative_context(
+        &self,
+        operation: &PendingSyncOperation,
+        fiscal_year: u16,
+    ) -> Result<SyncValidationContext, RepositoryError> {
+        self.inner.load_authoritative_context(operation, fiscal_year).await
+    }
+
+    async fn finalize_operation(
+        &self,
+        worker_id: &str,
+        operation: &PendingSyncOperation,
+        decision: SyncTerminalDecision,
+    ) -> Result<SyncTerminalDecision, RepositoryError> {
+        self.inner.finalize_operation(worker_id, operation, decision).await
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL fixtures from tenant_rls.sql and validator role"]
-async fn validation_repository_claims_rechecks_and_atomically_accepts_a_central_draft() {
+async fn validation_pipeline_decrypts_revalidates_and_atomically_accepts_a_central_draft() {
     let database_url = std::env::var("VALIDATOR_DATABASE_URL")
         .expect("VALIDATOR_DATABASE_URL must use the isolated sync validator role");
     let pool = PgPoolOptions::new()
@@ -23,56 +133,19 @@ async fn validation_repository_claims_rechecks_and_atomically_accepts_a_central_
         .connect(&database_url)
         .await
         .expect("connect using isolated validator role");
-    let repository = PgSyncValidationRepository::new(pool.clone());
-
-    let claimed = repository.claim_pending(TENANT_ID, "ci-sync-worker", 10, 60).await.unwrap();
-    assert_eq!(claimed.len(), 1);
-    let operation = &claimed[0];
-    assert_eq!(operation.operation_id, OPERATION_ID);
-    assert_eq!(operation.tenant_id, TENANT_ID);
-    assert_eq!(operation.device_id, DEVICE_ID);
-    assert_eq!(operation.aggregate_id, JOURNAL_ID);
-
-    let authoritative = repository.load_authoritative_context(operation, 1404).await.unwrap();
-    assert!(authoritative.chart.get("1").is_some());
-    assert!(authoritative.chart.get("4").is_some());
-    assert_eq!(authoritative.fiscal_period, FiscalPeriod::new(1404, None));
-    assert!(authoritative.posting_policy.require_party_dimensions);
-
-    let journal = JournalEntry {
-        id: JOURNAL_ID.into(),
-        document_number: "CI-OFFLINE-SYNC-1".into(),
-        date: JalaliDate::new(1404, 9, 20).unwrap(),
-        description: "CI offline draft".into(),
-        status: JournalStatus::Draft,
-        lines: vec![
-            JournalLine {
-                account_code: "1".into(),
-                description: "debit".into(),
-                debit: Money::new(100, Currency::Irr, 0).unwrap(),
-                credit: Money::zero(Currency::Irr),
-                party_id: None,
-                cost_center_id: None,
-                project_id: None,
-            },
-            JournalLine {
-                account_code: "4".into(),
-                description: "credit".into(),
-                debit: Money::zero(Currency::Irr),
-                credit: Money::new(100, Currency::Irr, 0).unwrap(),
-                party_id: None,
-                cost_center_id: None,
-                project_id: None,
-            },
-        ],
+    let repository = PayloadInjectingRepository {
+        inner: PgSyncValidationRepository::new(pool.clone()),
+        ciphertext: encrypted_journal_snapshot(),
     };
+    let decryptor = KmsBackedTenantPayloadDecryptor::new(TestKeys);
+    let service = SyncValidationService::new(repository, decryptor);
 
-    let result = repository.finalize_operation(
-        "ci-sync-worker",
-        operation,
-        SyncTerminalDecision::AcceptedJournalDraft(journal),
-    ).await.unwrap();
-    assert!(matches!(result, SyncTerminalDecision::AcceptedJournalDraft(_)));
+    let result = service.process_batch(TENANT_ID, "ci-sync-worker", 10, 60).await.unwrap();
+    assert_eq!(result.claimed, 1);
+    assert_eq!(result.accepted, 1);
+    assert_eq!(result.rejected, 0);
+    assert_eq!(result.conflicts, 0);
+    assert_eq!(result.retryable, 0);
 
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
@@ -116,7 +189,6 @@ async fn validation_repository_claims_rechecks_and_atomically_accepts_a_central_
     .await
     .unwrap();
     assert_eq!(job_state, "completed");
-
     tx.commit().await.unwrap();
     pool.close().await;
 }
