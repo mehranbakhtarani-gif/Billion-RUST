@@ -76,4 +76,46 @@ describe("versioned DEK envelope prototype", () => {
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
     await expect(createWrappedDek(invalid, context, salt)).rejects.toThrow("non-extractable");
   });
+
+  it("creates and authenticates a v2 envelope with an immutable nonce-generation descriptor", async () => {
+    const { createKeyGenerationDescriptor, createWrappedDekV2, unwrapDek } =
+      await import("../src/key-envelope.js");
+    const wrappingKey = await kek();
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const generation = createKeyGenerationDescriptor(globalThis.crypto);
+    const created = await createWrappedDekV2(wrappingKey, context, salt, generation);
+
+    expect(created.envelope.version).toBe(2);
+    expect(created.envelope.generation.generationId).toBe(generation.generationId);
+    expect(created.envelope.generation.noncePrefix).toEqual(generation.noncePrefix);
+    const restored = await unwrapDek(wrappingKey, context, created.envelope);
+    expect(restored.extractable).toBe(false);
+
+    const changedPrefix = { ...created.envelope, generation: {
+      ...created.envelope.generation, noncePrefix: new Uint8Array([9, 8, 7, 6])
+    }};
+    await expect(unwrapDek(wrappingKey, context, changedPrefix))
+      .rejects.toThrow("authentication failed");
+
+    const changedGeneration = { ...created.envelope, generation: {
+      ...created.envelope.generation, generationId: "00112233445566778899aabbccddeeff"
+    }};
+    await expect(unwrapDek(wrappingKey, context, changedGeneration))
+      .rejects.toThrow("authentication failed");
+  });
+
+  it("rejects malformed v2 generation descriptors before decryption", async () => {
+    const { createKeyGenerationDescriptor, createWrappedDekV2, unwrapDek } =
+      await import("../src/key-envelope.js");
+    const wrappingKey = await kek();
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const generation = createKeyGenerationDescriptor(globalThis.crypto);
+    const created = await createWrappedDekV2(wrappingKey, context, salt, generation);
+    const malformed = { ...created.envelope, generation: {
+      ...created.envelope.generation, noncePrefix: new Uint8Array(3)
+    }};
+    await expect(unwrapDek(wrappingKey, context, malformed))
+      .rejects.toThrow("Invalid key-generation descriptor");
+  });
+
 });
