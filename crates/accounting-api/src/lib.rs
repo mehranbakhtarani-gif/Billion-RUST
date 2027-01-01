@@ -1,12 +1,11 @@
 //! Axum HTTP adapter with a provider-neutral authentication boundary.
-use std::{str::FromStr, sync::Arc};
+use std::sync::Arc;
 use accounting_application::{
  dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
  ports::TenantIdentityRepository,
  queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
  AccountingReadRepository,
 };
-use accounting_domain::{date::JalaliDate, money::Currency};
 use async_trait::async_trait;
 use axum::{
  extract::{Path, Query, State}, http::{header, HeaderMap, StatusCode},
@@ -85,11 +84,12 @@ async fn trial_balance<R>(
  if params.include_closing_entries && !state.tenant_identity.has_permission(&context,"ledger.closing.read").await.map_err(|_|ApiError::internal())? {
   return Err(ApiError::forbidden());
  }
- let date_from=JalaliDate::parse(&params.date_from).map_err(|_|ApiError::bad_request("invalid_date"))?;
- let date_to=JalaliDate::parse(&params.date_to).map_err(|_|ApiError::bad_request("invalid_date"))?;
- let currency=Currency::from_str(&params.currency).map_err(|_|ApiError::bad_request("invalid_currency"))?;
- let scale=params.scale.unwrap_or_else(||currency.default_scale());
- let mut request=TrialBalanceRequest::new(date_from,date_to,currency,scale);
+ let mut request=TrialBalanceRequest::from_strings(&params.date_from,&params.date_to,&params.currency,params.scale)
+  .map_err(|error|match error {
+   accounting_application::TrialBalanceRequestError::InvalidDate=>ApiError::bad_request("invalid_date"),
+   accounting_application::TrialBalanceRequestError::InvalidCurrency=>ApiError::bad_request("invalid_currency"),
+   accounting_application::TrialBalanceRequestError::InvalidScale=>ApiError::bad_request("invalid_scale"),
+  })?;
  request.include_drafts=params.include_drafts;
  request.include_closing_entries=params.include_closing_entries;
  let report=state.queries.trial_balance(&context,request).await.map_err(ApiError::from)?;
