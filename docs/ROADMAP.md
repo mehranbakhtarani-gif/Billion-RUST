@@ -454,3 +454,11 @@
 - [x] رد خواندن رمزگشایی‌شده در حالت locked و رد نتیجهٔ دیررس با منطق generation نشست.
 - [x] افزودن تست خواندن موفق در نشست فعال و رد خواندن پس از قفل.
 - [ ] حذف استفادهٔ عملیاتی از APIهای خام کلید در callerها و اتصال همهٔ read/writeهای محافظت‌شده به نشست.
+
+## 24. Session-bound PWA local-store API hardening
+- Restricted the raw-CryptoKey revision/outbox commit primitive to the IndexedDB adapter's private implementation; application callers must use `commitRevisionAndOutboxWithSession` and its revocable workspace-session lease.
+- Migrated the local-store persistence test to commit and decrypt through `WorkspaceKeySession`; ciphertext-at-rest assertions remain in place.
+- This slice does not introduce an application runtime or UI bootstrap: the PWA package currently exposes persistence/security primitives, so lifecycle wiring remains pending until a real application composition root exists.
+- Validation for commit `8126c9bccddad317141117e511419823b2f726bb` is pending GitHub Actions; do not treat this slice as CI-validated until both Rust and PWA checks complete successfully.
+- Remaining: audit every external consumer before removing compatibility key access, wire lock/tab coordination into the eventual app lifecycle, and complete browser integration/security review.
+- No UI contract changed; `ui-spec/PRESENTATION.md` remains unchanged.
