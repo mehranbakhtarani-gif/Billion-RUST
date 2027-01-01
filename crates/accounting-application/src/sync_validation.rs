@@ -82,6 +82,13 @@ pub trait SyncValidationRepository: Send + Sync {
         fiscal_year: u16,
     ) -> Result<SyncValidationContext, RepositoryError>;
 
+    async fn defer_retry(
+        &self,
+        worker_id: &str,
+        operation: &PendingSyncOperation,
+        error_code: &str,
+    ) -> Result<(), RepositoryError>;
+
     async fn finalize_operation(
         &self,
         worker_id: &str,
@@ -149,8 +156,8 @@ where
                         SyncTerminalDecision::Rejected { .. } => summary.rejected += 1,
                     }
                 }
-                Err(ValidationAttemptError::Retryable) => {
-                    // Lease expiry makes the operation eligible for another worker.
+                Err(ValidationAttemptError::Retryable(code)) => {
+                    self.repository.defer_retry(worker_id, &operation, &code).await?;
                     summary.retryable += 1;
                 }
                 Err(ValidationAttemptError::Rejected(code)) => {
@@ -197,8 +204,10 @@ where
             &operation.operation_id,
             &operation.encrypted_payload,
         ).await.map_err(|error| match error {
-            PayloadDecryptionError::KeyUnavailable | PayloadDecryptionError::ProviderUnavailable =>
-                ValidationAttemptError::Retryable,
+            PayloadDecryptionError::KeyUnavailable =>
+                ValidationAttemptError::Retryable("tenant_key_unavailable".into()),
+            PayloadDecryptionError::ProviderUnavailable =>
+                ValidationAttemptError::Retryable("kms_provider_unavailable".into()),
             PayloadDecryptionError::KeyRevoked =>
                 ValidationAttemptError::Rejected("tenant_key_revoked".into()),
             PayloadDecryptionError::InvalidEnvelope =>
@@ -224,7 +233,7 @@ where
                 if error.code == "forbidden" || error.code == "device_revoked" || error.code == "invalid_identifier" {
                     ValidationAttemptError::Rejected("sync_authorization_revoked".into())
                 } else {
-                    ValidationAttemptError::Retryable
+                    ValidationAttemptError::Retryable(error.code.to_owned())
                 }
             })?;
         for line in &journal.lines {
@@ -251,7 +260,7 @@ where
 
 #[derive(Debug)]
 enum ValidationAttemptError {
-    Retryable,
+    Retryable(String),
     Rejected(String),
 }
 
@@ -381,6 +390,9 @@ mod tests {
                 posting_policy: PostingPolicy::default(),
                 known_party_ids: BTreeSet::new(),
             })
+        }
+        async fn defer_retry(&self, _: &str, _: &PendingSyncOperation, _: &str) -> Result<(), RepositoryError> {
+            Ok(())
         }
         async fn finalize_operation(&self, _: &str, _: &PendingSyncOperation, decision: SyncTerminalDecision) -> Result<SyncTerminalDecision, RepositoryError> {
             *self.decision.lock().unwrap() = Some(decision.clone());
