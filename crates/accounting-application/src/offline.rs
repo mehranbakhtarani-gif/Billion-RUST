@@ -51,7 +51,15 @@ pub struct LocalOperationEnvelope {
 impl LocalOperationEnvelope {
     /// Canonical bytes signed by the enrolled device key. The signature field
     /// is cleared before serialization so it cannot sign itself.
+    pub fn hash_payload(encrypted_payload: &[u8]) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(encrypted_payload).into()
+    }
+
     pub fn signing_bytes(&self) -> Result<Vec<u8>, LocalStoreError> {
+        if Self::hash_payload(&self.encrypted_payload) != self.payload_hash {
+            return Err(LocalStoreError::InvalidEnvelope);
+        }
         let mut unsigned = self.clone();
         unsigned.device_signature.clear();
         serde_json::to_vec(&unsigned).map_err(|_| LocalStoreError::CorruptData)
@@ -279,7 +287,7 @@ mod tests {
             tenant_id: "tenant".into(), actor_id: "actor".into(), device_id: "device".into(),
             operation_id: "op".into(), aggregate_type: "journal".into(), aggregate_id: "journal".into(),
             aggregate_revision: 1, device_sequence: 1, schema_version: 1, created_at_unix_ms: 1,
-            payload_hash: [7; 32], encrypted_payload: vec![1, 2, 3], device_signature: vec![0; 64], dependencies: vec![],
+            payload_hash: LocalOperationEnvelope::hash_payload(&[1, 2, 3]), encrypted_payload: vec![1, 2, 3], device_signature: vec![0; 64], dependencies: vec![],
         };
         assert_eq!(envelope.payload_hash, [7; 32]);
         assert!(!envelope.encrypted_payload.is_empty());
