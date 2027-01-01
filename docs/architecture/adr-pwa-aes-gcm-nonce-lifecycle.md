@@ -97,3 +97,14 @@ The safe migration boundary is a fresh DEK generation:
 7. KEK rewrap of a v2 envelope must preserve the exact generation descriptor and DEK while authenticating the descriptor again under the new KEK. It must not reset or recreate nonce state. Rewrap retries must use a fresh wrapping nonce under the new KEK.
 
 The migration is not complete until tests cover mixed v1/v2 reads, v2 writes, envelope tampering, mismatched namespace prefix, duplicate generation creation, crash at every staging/cutover boundary, quota failure, restore rollback, concurrent tabs, and exact preservation of source records. This design still requires independent cryptographic review, an approved per-DEK invocation budget, and real-browser durability testing before implementation can be called production-safe.
+
+## Envelope v2 implementation slice (2027-01-02)
+
+- The v1 AAD serialization remains byte-for-byte unchanged and v1 envelopes remain readable through the compatibility path.
+- Added a v2 envelope variant with an immutable descriptor: a 128-bit CSPRNG generation ID encoded as lowercase hex and a four-byte nonce prefix.
+- Both descriptor fields are authenticated in the v2 AES-GCM wrapping AAD; malformed IDs and prefix lengths are rejected before decrypt/KDF work.
+- Added v2 creation and unlock support while retaining the legacy v1 creation API for compatibility.
+- KEK rewrap preserves the exact v2 generation descriptor and DEK; it does not create, reset, or mutate the IndexedDB nonce namespace.
+- IndexedDB envelope compare-and-swap now compares generation ID and prefix as well as ciphertext and wrapping metadata.
+- This slice does not yet create the namespace as part of lifecycle enrollment, bind record encryption to generation IDs, activate the nonce allocator, or migrate v1 data. v1 is not yet mechanically restricted to read-only by every public caller; that policy remains an integration task.
+- KDF parameters and the current wrapping nonce generation remain prototype-only pending independent cryptographic review and an approved usage budget.
