@@ -1,6 +1,7 @@
 import {
   createWrappedDek,
   unwrapDek,
+  validateWrappedDekEnvelope,
   type KeyEnvelopeContext,
   type WrappedDekEnvelope
 } from "./key-envelope.js";
@@ -41,6 +42,7 @@ export async function unlockWorkspaceKey(
   cryptoProvider: Crypto = globalThis.crypto
 ): Promise<CryptoKey> {
   validatePassphraseBytes(passphrase);
+  validateWrappedDekEnvelope(envelope);
   const kek = await kdf.deriveKey(passphrase, envelope.salt);
   return unwrapDek(kek, context, envelope, cryptoProvider);
 }
