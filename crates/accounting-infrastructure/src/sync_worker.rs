@@ -33,7 +33,7 @@ impl PgSyncValidationTenantScheduler {
         let limit = i32::try_from(limit.clamp(1, 100))
             .map_err(|_| RepositoryError::new("invalid_scheduler_limit", "scheduler limit is invalid"))?;
         sqlx::query_scalar(
-            "SELECT tenant_id::text FROM public.claim_sync_validation_tenants($1)"
+            "SELECT tenant_id::text FROM public.list_ready_sync_validation_tenants($1)"
         ).bind(limit)
          .fetch_all(&self.pool).await
          .map_err(|_| RepositoryError::new("scheduler_unavailable", "could not claim validation tenant schedule"))
