@@ -1,11 +1,18 @@
 import { encryptRecord, type EncryptedRecord } from "./crypto.js";
+import type { WrappedDekEnvelope } from "./key-envelope.js";
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const RECORDS_STORE = "encrypted_records";
+const KEY_ENVELOPES_STORE = "key_envelopes";
 
 interface StoredRecord {
   readonly recordId: string;
   readonly envelope: EncryptedRecord;
+}
+
+interface StoredKeyEnvelope {
+  readonly envelopeId: string;
+  readonly envelope: WrappedDekEnvelope;
 }
 
 export interface CommitContext {
@@ -60,6 +67,9 @@ export class IndexedDbLocalStore {
         const db = request.result;
         if (!db.objectStoreNames.contains(RECORDS_STORE)) {
           db.createObjectStore(RECORDS_STORE, { keyPath: "recordId" });
+        }
+        if (!db.objectStoreNames.contains(KEY_ENVELOPES_STORE)) {
+          db.createObjectStore(KEY_ENVELOPES_STORE, { keyPath: "envelopeId" });
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -122,6 +132,39 @@ export class IndexedDbLocalStore {
     );
     await completed;
     return records;
+  }
+
+
+  async putKeyEnvelope(envelopeId: string, envelope: WrappedDekEnvelope): Promise<void> {
+    if (typeof envelopeId !== "string" || envelopeId.length === 0 || envelopeId.length > 256) {
+      throw new TypeError("envelopeId is required");
+    }
+    const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readwrite");
+    const completed = transactionDone(transaction);
+    try {
+      transaction.objectStore(KEY_ENVELOPES_STORE).put({ envelopeId, envelope } satisfies StoredKeyEnvelope);
+    } catch (error) {
+      transaction.abort();
+      throw error;
+    }
+    await completed;
+  }
+
+  async readKeyEnvelope(envelopeId: string): Promise<WrappedDekEnvelope | undefined> {
+    const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readonly");
+    const completed = transactionDone(transaction);
+    const stored = await requestResult<StoredKeyEnvelope | undefined>(
+      transaction.objectStore(KEY_ENVELOPES_STORE).get(envelopeId)
+    );
+    await completed;
+    return stored?.envelope;
+  }
+
+  async deleteKeyEnvelope(envelopeId: string): Promise<void> {
+    const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readwrite");
+    const completed = transactionDone(transaction);
+    transaction.objectStore(KEY_ENVELOPES_STORE).delete(envelopeId);
+    await completed;
   }
 
   close(): void {
