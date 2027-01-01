@@ -92,3 +92,24 @@ ALTER TABLE sync_operations ADD COLUMN accepted_sequence BIGINT UNIQUE;
 CREATE INDEX sync_operations_accepted_pull_idx
     ON sync_operations(tenant_id, accepted_sequence)
     WHERE accepted_sequence IS NOT NULL;
+
+CREATE TABLE device_enrollment_challenges (
+    tenant_id UUID NOT NULL,
+    challenge_id UUID NOT NULL,
+    actor_user_id UUID NOT NULL,
+    device_id UUID NOT NULL,
+    nonce BYTEA NOT NULL CHECK (octet_length(nonce) = 32),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    PRIMARY KEY (tenant_id, challenge_id),
+    FOREIGN KEY (tenant_id, actor_user_id) REFERENCES tenant_memberships(tenant_id, user_id),
+    CHECK (expires_at > created_at)
+);
+CREATE INDEX device_enrollment_challenges_expiry_idx
+    ON device_enrollment_challenges(tenant_id, expires_at)
+    WHERE consumed_at IS NULL;
+ALTER TABLE device_enrollment_challenges ENABLE ROW LEVEL SECURITY;
+CREATE POLICY device_enrollment_challenges_isolation ON device_enrollment_challenges
+ USING (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
