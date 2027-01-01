@@ -8,7 +8,7 @@ Last updated: 2027-01-01
 | Rust target crate scaffold | Implemented | crates/accounting-domain |
 | Exact money representation | Implemented; review pending | i128 fixed-scale; no floating point |
 | Account chart model and hierarchy | Implemented; review pending | Typed enums; no Persian UI labels in domain |
-| Journal model and posting validation | Implemented; review pending | Requires chart; no silent 10 IRR adjustment |
+| Journal model and posting validation | Implemented; review pending | Requires chart and party IDs; single currency per journal; no silent 10 IRR adjustment |
 | Jalali date and fiscal-period lock | Implemented; review pending | Legacy 33-year leap rule; tests cover 1403/1404 |
 | CI compile/test | Pending CI run | Workflow added |
 | Production integration / persistence / API | Not started | Explicitly out of scope |
@@ -19,3 +19,5 @@ Last updated: 2027-01-01
 2. The old allowDrafts parameter is unused; Rust exposes explicit policy.
 3. The old validator may skip account-code checks when no chart is passed; Rust requires a chart.
 4. The crate has no persistence, API or UI dependency.
+5. Legacy party display names must be resolved to stable party IDs by a migration/application adapter.
+6. Multi-currency journals and exchange-rate valuation remain out of scope; the current validator intentionally rejects mixed currency/scale lines.
