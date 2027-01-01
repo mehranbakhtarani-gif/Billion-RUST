@@ -89,3 +89,10 @@ A narrow implementation now exists at `crates/accounting-kdf`:
 Alternative reviewed: `hash-wasm` 4.13.0 is a current browser/Node package with Argon2id v1.3, a reported 11 KiB gzipped Argon2 module, no runtime dependencies, TypeScript declarations, Web Worker support and published tests. Its project describes a transparent build process, but the reviewed material does not establish an independent security audit. It remains a serious comparison candidate rather than an approved dependency. The RustCrypto crate offers source-level reuse with the native adapter and a no_std-capable pure-Rust implementation, but still requires WASM build, mobile performance and memory-hygiene validation.
 
 The prototype keeps the ADR Proposed. It does not implement passphrase normalization, enrollment policy, key persistence, lock/unlock, recovery, rotation, envelope format or production nonce management. JavaScript-visible WASM output must be imported into WebCrypto and cleared best-effort; neither WASM nor JavaScript can promise complete zeroization of all runtime copies.
+
+
+### Follow-up: WASM secret-buffer handling and real artifact build
+
+The WASM bridge now accepts an owned password `Vec<u8>` and wraps that WASM-memory copy in `Zeroizing`. The derived Rust key is copied into a JavaScript-owned `Uint8Array`; the Rust-side `Zeroizing` key buffer is cleared on return. The JavaScript caller must clear its typed array after importing the bytes into a non-extractable WebCrypto key, on a best-effort basis. This does not prove complete erasure of all engine/runtime copies.
+
+CI now performs a real optimized `cargo build` for `wasm32-unknown-unknown`, reports raw and gzip artifact sizes, and uploads the resulting WASM binary. This is stronger than `cargo check`, but it is not yet a browser integration test: wasm-bindgen JS glue generation, Worker execution, WebCrypto key import, end-to-end known-answer parity and mobile-device timing/memory tests remain open.
