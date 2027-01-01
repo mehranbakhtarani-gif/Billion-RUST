@@ -647,10 +647,13 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [x] تخصیص اتمیک در تراکنش read-write؛ مقدار nonce فقط پس از commit تراکنش به caller تحویل داده می‌شود.
 - [x] ذخیرهٔ شمارنده به‌شکل decimal string canonical و رد حالت malformed یا exhausted؛ جلوگیری از wraparound.
 - [x] تست دو اتصال مستقل IndexedDB، تخصیص‌های هم‌زمان، یکتایی counter، close/reopen، namespace مفقود، ایجاد تکراری و exhaustion.
-- [ ] اجرای PWA و Rust CI روی commitهای کد و بررسی نتیجهٔ واقعی.
+- [x] اجرای PWA و Rust CI روی commitهای allocator و تست‌های اولیه؛ هر دو workflow روی کد اولیه موفق شدند. اجرای CI پس از گسترش تست‌های مرز شمارنده در انتظار است.
 - [ ] اتصال امن namespace به نسل DEK و AAD احراز هویت‌شده؛ قالب فعلی envelope v1 این metadata را پوشش نمی‌دهد.
 - [ ] اتصال allocator به `encryptRecord()` و مسیر wrapping فقط پس از نسخه‌بندی envelope/record و طراحی مهاجرت سازگار.
 - [ ] تست transaction abort/crash، rollback/restore، budget، مهاجرت و مرورگرهای واقعی.
 - [ ] بازبینی مستقل رمزنگاری و تعیین سقف استفادهٔ مجاز هر DEK.
 
 این allocator فعلاً primitive مستقل است و در مسیر رمزنگاری فعال نشده؛ بنابراین رمزنگاری فعلی همچنان prototype-only است و هیچ ادعای production readiness وجود ندارد. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی مانده است.
+
+
+تکمیل تست‌های مرزی زیرمرحله ۳۹: تست gap پس از رزرو موفق و شکست رمزنگاری شبیه‌سازی‌شده، و تخصیص آخرین مقدار uint64 همراه با رد درخواست بعدی اضافه شد. CI برای commit این تست‌ها باید جداگانه بررسی شود.
