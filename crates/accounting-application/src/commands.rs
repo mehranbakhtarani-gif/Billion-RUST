@@ -223,7 +223,7 @@ mod tests {
         journal.lines[1].credit = Money::new(900, Currency::Irr, 0).unwrap();
         let uow = memory_uow(journal);
         let command = JournalCommands::new(
-            &uow, AllowPosting,
+            uow.clone(), AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
         let result = command.post_draft("actor-1", "journal-1").await;
@@ -250,7 +250,7 @@ mod tests {
             period: FiscalPeriod::new(1404, Some(JalaliDate::new(1404, 9, 10).unwrap())),
         };
         let command = JournalCommands::new(
-            &uow, AllowPosting,
+            uow.clone(), AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
         let result = command.post_draft("actor-1", "journal-1").await;
@@ -264,7 +264,7 @@ mod tests {
         journal.status = JournalStatus::Posted;
         let uow = memory_uow(journal);
         let command = JournalCommands::new(
-            &uow, AllowPosting,
+            uow.clone(), AllowPosting,
             PostingPolicy { require_party_dimensions: false, drafts_may_be_posted: true },
         );
         assert!(matches!(command.post_draft("actor-1", "journal-1").await, Err(ApplicationError::JournalAlreadyPosted { .. })));
