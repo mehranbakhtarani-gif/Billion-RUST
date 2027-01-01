@@ -1,6 +1,7 @@
 use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 
-use accounting_api::{router, ApiState};
+use accounting_api::{router, sync_router, ApiState, SyncApiState};
+use accounting_application::ports::{BearerIdentityVerifier, TenantIdentityRepository};
 use accounting_application::AccountingQueries;
 use accounting_infrastructure::{OidcBearerVerifier, OidcVerifierConfig, PgAccountingStore};
 use axum::{
@@ -113,12 +114,19 @@ async fn run() -> Result<(), ServerError> {
         .map_err(|_| ServerError::IdentityProviderUnavailable)?;
 
     let store = PgAccountingStore::new(pool.clone());
+    let authenticator: Arc<dyn BearerIdentityVerifier> = Arc::new(verifier);
+    let tenant_identity: Arc<dyn TenantIdentityRepository> = Arc::new(store.clone());
     let api_state = Arc::new(ApiState::new(
         AccountingQueries::new(store.clone()),
-        Arc::new(verifier),
+        authenticator.clone(),
+        tenant_identity.clone(),
+    ));
+    let sync_state = Arc::new(SyncApiState::new(
+        authenticator,
+        tenant_identity,
         Arc::new(store.clone()),
     ));
-    let app = router(api_state).merge(readiness_router(pool));
+    let app = router(api_state).merge(sync_router(sync_state)).merge(readiness_router(pool));
 
     let listener = TcpListener::bind(config.bind_addr)
         .await
