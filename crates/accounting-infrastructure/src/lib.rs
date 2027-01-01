@@ -1264,7 +1264,7 @@ impl SyncValidationRepository for PgSyncValidationRepository {
         let updated = database(sqlx::query(
             "UPDATE sync_validation_jobs
              SET state='retryable',
-                 available_at=now() + (LEAST(900, (1 << LEAST(attempts, 10))) * interval '1 second'),
+                 available_at=now() + (LEAST(900, (30 << LEAST(GREATEST(attempts - 1, 0), 5))) * interval '1 second'),
                  lease_owner=NULL, lease_expires_at=NULL,
                  last_error_code=$3, updated_at=now()
              WHERE tenant_id=$1 AND operation_id=$2
