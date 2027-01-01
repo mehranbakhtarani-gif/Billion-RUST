@@ -393,6 +393,14 @@ mod tests {
  }
  #[tokio::test]
  async fn sync_push_requires_bearer_authentication() {
+  let operation=LocalOperationEnvelope{
+   tenant_id:"tenant-1".into(),actor_id:"actor-1".into(),device_id:"device-1".into(),
+   operation_id:"operation-1".into(),aggregate_type:"journal".into(),aggregate_id:"journal-1".into(),
+   aggregate_revision:1,device_sequence:1,schema_version:1,created_at_unix_ms:1,
+   payload_hash:LocalOperationEnvelope::hash_payload(&[1]),encrypted_payload:vec![1],
+   device_signature:vec![0;64],dependencies:vec![],
+  };
+  let body=serde_json::to_vec(&operation).unwrap();
   let response=sync_router(Arc::new(SyncApiState::new(
    Arc::new(RejectingAuthenticator),Arc::new(EmptyTenantIdentity),
    Arc::new(FakeSyncRepository),Arc::new(FakeDeviceRepository),
@@ -400,7 +408,7 @@ mod tests {
    .method("POST")
    .uri("/v1/tenants/tenant-1/sync/devices/device-1/operations")
    .header(header::CONTENT_TYPE,"application/json")
-   .body(Body::from("{}")).unwrap()).await.unwrap();
+   .body(Body::from(body)).unwrap()).await.unwrap();
   assert_eq!(response.status(),StatusCode::UNAUTHORIZED);
  }
  #[tokio::test]
