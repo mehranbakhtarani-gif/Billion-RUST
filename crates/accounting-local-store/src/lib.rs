@@ -1,6 +1,8 @@
 #[rustfmt::skip]
 pub mod cipher;
 #[rustfmt::skip]
+pub mod key_wrap;
+#[rustfmt::skip]
 mod store_impl {
 use std::str::FromStr;
 
