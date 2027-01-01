@@ -563,3 +563,14 @@
 - [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
 - [ ] بررسی رفتار retry در سطح runtime: ایجاد Worker جدید فقط از composition root و پس از پاک‌سازی درخواست قبلی مجاز باشد.
 - این تغییر زیرساختی است و UI محصول را تغییر نمی‌دهد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 34. بازیابی امن KDF Worker در سطح composition root — در انتظار CI
+
+- [x] به‌جای نگه‌داشتن Worker معیوب در طول عمر workspace، برای هر derivation یک Worker مستقل ساخته می‌شود.
+- [x] Worker پس از موفقیت یا شکست derivation در `finally` بسته می‌شود؛ retry خودکار و پنهان انجام نمی‌شود.
+- [x] تلاش مجدد کاربر از مسیر عادی، Worker تازه می‌سازد؛ خطای derivation اول به‌عنوان موفقیت یا retry پنهان نمی‌شود.
+- [x] تست ساخت Worker مجزا برای create/unlock، بسته‌شدن Worker و بازیابی در تلاش بعدی اضافه شد.
+- [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
+- [ ] سنجش هزینهٔ ساخت Worker مجزا و در صورت نیاز طراحی pool محدود با health state صریح؛ reuse Worker خراب ممنوع است.
+- UI محصول تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
