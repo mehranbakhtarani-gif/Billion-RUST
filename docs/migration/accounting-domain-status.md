@@ -25,6 +25,14 @@ Last updated: 2027-01-01
 | Signed numeric boundaries | Implemented; PostgreSQL 17 CI passed | `Money::parse` and PostgreSQL numeric decoding cover full signed `i128`; `NUMERIC(39,0)` boundary round-trip integration coverage |
 | Journal posting idempotency | Implemented; CI passed on prior slice | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request integration test included |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
+
+| Local-first Application contracts | Implemented; CI pending | Durable local draft/commit states, immutable operation envelopes, tenant/actor/device scoping, resumable push/pull contracts, and grant-gated sync coordinator |
+| SQLite offline persistence | Initial adapter implemented; CI pending | WAL-backed local revisions, atomic local aggregate + outbox commit, idempotent operation replay, draft persistence, device sequence allocation, pull cursor transaction, and conflict-preserving revision history |
+| Local payload encryption | Implemented; CI pending | AES-256-GCM authenticated payload encryption bound to tenant/device/operation; Argon2id per-device wrapping for tenant workspace DEK; no fallback cipher |
+| Offline authorization verifier | Implemented; CI pending | Ed25519 signed grant verification, exact tenant/actor/device binding, command/permission/data-scope claims and expiry checks |
+| Central device/sync schema | Migration 0002 added; CI pending | Device enrollment registry, append-only operation inbox, immutable result records, tenant RLS and restricted runtime access |
+| Offline / sync production integration | Not complete | Secure OS keystore adapters, key recovery/rotation, enrollment and revocation endpoints, device proof-of-possession, authenticated sync HTTP routes, PostgreSQL sync repository, server-side decrypt + Domain validation, accepted-result pull, retries/backoff, P2P/folder/cloud adapters and full failure-mode tests remain |
+
 | Invoice, inventory, payroll | Not started | Separate migration slices |
 
 ## Known decisions
