@@ -1,5 +1,5 @@
 import { decryptRecord, encryptRecord, type EncryptedRecord, type RecordContext } from "./crypto.js";
-import type { WrappedDekEnvelope } from "./key-envelope.js";
+import { validateWrappedDekEnvelope, type WrappedDekEnvelope } from "./key-envelope.js";
 import type { WorkspaceKeySessionLease } from "./key-session.js";
 
 const DATABASE_VERSION = 2;
@@ -46,6 +46,21 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
     transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
     transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed"));
   });
+}
+
+
+function equalBytes(left: Uint8Array | ArrayBuffer, right: Uint8Array | ArrayBuffer): boolean {
+  const a = left instanceof Uint8Array ? left : new Uint8Array(left);
+  const b = right instanceof Uint8Array ? right : new Uint8Array(right);
+  return a.byteLength === b.byteLength && a.every((value, index) => value === b[index]);
+}
+
+function equalKeyEnvelopes(left: WrappedDekEnvelope, right: WrappedDekEnvelope): boolean {
+  return left.version === right.version && left.kdf === right.kdf &&
+    left.memoryKiB === right.memoryKiB && left.iterations === right.iterations &&
+    left.parallelism === right.parallelism &&
+    equalBytes(left.salt, right.salt) && equalBytes(left.nonce, right.nonce) &&
+    equalBytes(left.ciphertext, right.ciphertext);
 }
 
 function validateEnvelopeId(envelopeId: string): void {
@@ -197,6 +212,46 @@ export class IndexedDbLocalStore {
     const stored = await requestResult<StoredKeyEnvelope | undefined>(transaction.objectStore(KEY_ENVELOPES_STORE).get(envelopeId));
     await completed;
     return stored?.envelope;
+  }
+
+  /**
+   * Atomically replaces a stored envelope only if it still matches the
+   * caller's previously-read value. Concurrent rewrap attempts cannot
+   * silently overwrite one another.
+   */
+  async replaceKeyEnvelopeIfMatches(
+    envelopeId: string,
+    expected: WrappedDekEnvelope,
+    replacement: WrappedDekEnvelope
+  ): Promise<boolean> {
+    validateEnvelopeId(envelopeId);
+    validateWrappedDekEnvelope(expected);
+    validateWrappedDekEnvelope(replacement);
+
+    return new Promise<boolean>((resolve, reject) => {
+      const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readwrite");
+      const store = transaction.objectStore(KEY_ENVELOPES_STORE);
+      let replaced = false;
+      const request = store.get(envelopeId) as IDBRequest<StoredKeyEnvelope | undefined>;
+
+      request.onsuccess = () => {
+        const current = request.result?.envelope;
+        if (!current || !equalKeyEnvelopes(current, expected)) return;
+        try {
+          store.put({ envelopeId, envelope: replacement } satisfies StoredKeyEnvelope);
+          replaced = true;
+        } catch (error) {
+          try { transaction.abort(); } catch { /* transaction already completed */ }
+          reject(error);
+        }
+      };
+      request.onerror = () => {
+        try { transaction.abort(); } catch { /* transaction already completed */ }
+      };
+      transaction.oncomplete = () => resolve(replaced);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Key-envelope compare-and-swap aborted"));
+      transaction.onerror = () => reject(transaction.error ?? new Error("Key-envelope compare-and-swap failed"));
+    });
   }
 
   async deleteKeyEnvelope(envelopeId: string): Promise<void> {
