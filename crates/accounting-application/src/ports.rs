@@ -1,5 +1,6 @@
 use accounting_domain::{date::JalaliDate, journal::JournalEntry, ledger::LedgerEntryKind, ChartOfAccounts};
 use async_trait::async_trait;
+use crate::context::AuthenticatedContext;
 
 /// Storage-neutral record returned by an Infrastructure adapter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,18 +23,18 @@ impl RepositoryError {
 }
 
 /// Read port owned by Application and implemented by Infrastructure.
-/// Implementations must return complete ledger history through the requested date,
-/// including opening snapshots required for an inclusive reporting period.
+/// Every call is explicitly scoped to a verified tenant context. Implementations
+/// must return complete ledger history through the requested date.
 #[async_trait]
 pub trait AccountingReadRepository: Send + Sync {
-    async fn load_chart_of_accounts(&self) -> Result<ChartOfAccounts, RepositoryError>;
-    async fn load_ledger_records(&self, through_date: JalaliDate, include_drafts: bool) -> Result<Vec<LedgerRecord>, RepositoryError>;
+    async fn load_chart_of_accounts(&self, context: &AuthenticatedContext) -> Result<ChartOfAccounts, RepositoryError>;
+    async fn load_ledger_records(&self, context: &AuthenticatedContext, through_date: JalaliDate, include_drafts: bool) -> Result<Vec<LedgerRecord>, RepositoryError>;
 }
 
-/// Read-only access to the authoritative party catalogue. Implemented by Infrastructure.
+/// Read-only access to the tenant's authoritative party catalogue.
 #[async_trait]
 pub trait PartyDirectoryReadRepository: Send + Sync {
-    async fn load_known_party_ids(&self) -> Result<Vec<String>, RepositoryError>;
+    async fn load_known_party_ids(&self, context: &AuthenticatedContext) -> Result<Vec<String>, RepositoryError>;
 }
 
 /// Failure returned by an application-owned authorization policy.
@@ -48,16 +49,16 @@ impl AuthorizationError {
     }
 }
 
-/// Authorization is mandatory for journal posting; implementations consult the
-/// authoritative identity/permission source and must not trust UI-supplied roles.
+/// Authorization consults the server-side identity and tenant membership;
+/// no role or permission claim from Presentation is accepted.
 #[async_trait]
 pub trait JournalPostingAuthorizer: Send + Sync {
-    async fn authorize_posting(&self, actor_id: &str, journal_id: &str) -> Result<(), AuthorizationError>;
+    async fn authorize_posting(&self, context: &AuthenticatedContext, journal_id: &str) -> Result<(), AuthorizationError>;
 }
 
-/// Transaction-scoped operations needed to validate and post a draft journal.
-/// The adapter must keep the database transaction open and the journal locked
-/// until commit. Dropping an uncommitted transaction must roll it back.
+/// Transaction-scoped operations. The transaction is opened for one verified
+/// tenant/actor context and must keep the database transaction and journal lock
+/// until commit. Dropping an uncommitted adapter transaction must roll it back.
 #[async_trait]
 pub trait JournalPostingTransaction: Send {
     async fn load_journal_for_update(&mut self, journal_id: &str) -> Result<Option<JournalEntry>, RepositoryError>;
@@ -68,9 +69,9 @@ pub trait JournalPostingTransaction: Send {
     async fn rollback(self: Box<Self>) -> Result<(), RepositoryError>;
 }
 
-/// Unit-of-work boundary. A transaction is explicitly committed only after all
-/// domain validation and writes succeed; callers must roll back on every error.
+/// Unit-of-work boundary. Implementations bind tenant and actor context to the
+/// transaction and set transaction-local database security context.
 #[async_trait]
 pub trait AccountingUnitOfWork: Send + Sync {
-    async fn begin_transaction(&self) -> Result<Box<dyn JournalPostingTransaction>, RepositoryError>;
+    async fn begin_transaction(&self, context: &AuthenticatedContext) -> Result<Box<dyn JournalPostingTransaction>, RepositoryError>;
 }
