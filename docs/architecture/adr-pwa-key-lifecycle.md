@@ -174,3 +174,15 @@ This closes the session-to-local-commit path for callers using the new method. T
 ## Session-bound local record read — prototype
 
 The IndexedDB adapter now exposes `readDecryptedWithSession`. It loads the encrypted envelope without retaining a key, then obtains the active DEK through `WorkspaceKeySession.withKey` only for decryption. If the session is locked before key acquisition, the read fails closed; if it is locked during WebCrypto, the late plaintext result is rejected by the lease. The raw `read()` method remains available for encrypted-envelope maintenance and compatibility.
+
+## Persist-before-activate workspace lifecycle — prototype
+
+The PWA now has a narrow `WorkspaceKeyLifecycle` orchestration layer:
+
+- Enrollment derives the KEK and creates a wrapped DEK, then inserts the envelope using IndexedDB `add()` semantics. An existing envelope ID is never overwritten by this path.
+- The session is activated only after the insert transaction completes. The lock coordinator first locks this tab and broadcasts a lock notification to sibling tabs before the newly created DEK is activated locally.
+- If activation is superseded or fails after persistence, the just-inserted envelope is deleted best-effort. If cleanup also fails, the operation reports that the persisted envelope may require manual cleanup; it does not claim successful activation.
+- Unlock reads the envelope by opaque ID and delegates authentication to the existing session unlock flow. Missing envelopes and failed authentication leave the session locked.
+- Lifecycle generation checks prevent a delayed enrollment from activating after a later lock. Unlock is rejected while a create for the same envelope ID is pending.
+
+This is still a prototype. The KDF test double is not production cryptography; the production path must use the Rust/WASM Argon2id Worker. Recovery, rotation, passphrase policy, durable multi-tab delivery, application logout/tenant switching, nonce-volume policy and independent security review remain unresolved. No UI workflow has been added; `ui-spec/PRESENTATION.md` remains unchanged.
