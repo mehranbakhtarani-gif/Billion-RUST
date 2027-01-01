@@ -56,4 +56,8 @@ This is a candidate vocabulary, not yet a default role matrix. Role templates an
 - PostgreSQL identity mapping and tenant membership tables exist in the schema migration.
 - Application `AuthenticatedContext` exists and is required by read and posting use cases.
 - Posting authorization is checked before transaction start and rechecked through the transaction port before the journal is loaded/changed.
-- OIDC validation, API middleware, database authorization adapter, SQLx RLS setup, cookie/CSRF handling and integration tests are not implemented yet.
+- `accounting-api` now defines a provider-neutral `IdentityAuthenticator` contract; its implementor must validate bearer credentials against trusted OIDC issuer metadata/JWKS before returning issuer + subject. No provider-specific verifier or vendor has been selected.
+- The API resolves an active local identity and tenant membership through the Application-owned `TenantIdentityRepository` port. The PostgreSQL adapter implements this lookup under transaction-local tenant RLS context and reads current permission keys from PostgreSQL.
+- The initial protected endpoint is `GET /v1/tenants/{tenant_id}/reports/trial-balance`. It requires `ledger.trial_balance.read`; optional drafts and closing entries require separate permissions.
+- Liveness is public at `/health/live`. No readiness endpoint, production listener/bootstrap, concrete OIDC verifier, BFF cookie session, CSRF handling or deployment secret configuration exists yet.
+- API amount serialization represents `i128` minor units as decimal strings to avoid JavaScript IEEE-754 precision loss.
