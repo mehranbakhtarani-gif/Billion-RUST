@@ -169,3 +169,62 @@ VALUES
     ('00000000-0000-0000-0000-0000000000a1',
      '00000000-0000-0000-0000-0000000000f8', 2,
      '00000000-0000-0000-0000-0000000000e6', 0, 90);
+
+
+-- Idempotency persistence constraints and tenant isolation. These records are
+-- disposable CI fixtures only; no application startup or production seed data.
+INSERT INTO command_idempotency
+    (tenant_id, actor_user_id, operation_key, idempotency_key, request_hash)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000d4',
+     'journal.post.v1', 'ci-idempotency-key-1', decode(repeat('11', 32), 'hex'));
+
+DO $$
+BEGIN
+    BEGIN
+        INSERT INTO command_idempotency
+            (tenant_id, actor_user_id, operation_key, idempotency_key, request_hash)
+        VALUES
+            ('00000000-0000-0000-0000-0000000000a1',
+             '00000000-0000-0000-0000-0000000000d4',
+             'journal.post.v1', 'ci-idempotency-key-1', decode(repeat('22', 32), 'hex'));
+        RAISE EXCEPTION 'duplicate idempotency scope unexpectedly succeeded';
+    EXCEPTION WHEN unique_violation THEN
+        NULL; -- Application must load the existing hash and compare it.
+    END;
+END;
+$$;
+
+CREATE ROLE billion_idempotency_test NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT USAGE ON SCHEMA public TO billion_idempotency_test;
+GRANT SELECT, INSERT ON command_idempotency TO billion_idempotency_test;
+SET ROLE billion_idempotency_test;
+SET app.tenant_id = '00000000-0000-0000-0000-0000000000a1';
+
+DO $$
+DECLARE visible_count INTEGER;
+BEGIN
+    SELECT count(*) INTO visible_count FROM command_idempotency;
+    IF visible_count <> 1 THEN
+        RAISE EXCEPTION 'tenant A should see exactly one idempotency row, saw %', visible_count;
+    END IF;
+
+    BEGIN
+        INSERT INTO command_idempotency
+            (tenant_id, actor_user_id, operation_key, idempotency_key, request_hash)
+        VALUES
+            ('00000000-0000-0000-0000-0000000000b2',
+             '00000000-0000-0000-0000-0000000000d4',
+             'journal.post.v1', 'cross-tenant-idempotency-key', decode(repeat('33', 32), 'hex'));
+        RAISE EXCEPTION 'cross-tenant idempotency insert unexpectedly succeeded';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL; -- Expected: tenant RLS WITH CHECK rejects the row.
+    END;
+END;
+$$;
+
+RESET ROLE;
+RESET app.tenant_id;
+DROP OWNED BY billion_idempotency_test;
+DROP ROLE billion_idempotency_test;
