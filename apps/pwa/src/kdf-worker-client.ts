@@ -52,18 +52,12 @@ export class KdfWorkerClient {
   }
 
   close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.worker.removeEventListener("message", this.onMessage);
-    this.worker.removeEventListener("error", this.onError);
-    this.worker.removeEventListener("messageerror", this.onMessageError);
-    this.worker.terminate();
-    this.rejectPending(new Error("KDF worker client closed"));
+    this.fail(new Error("KDF worker client closed"));
   }
 
   private readonly onMessage = (event: MessageEvent<unknown>): void => {
     if (!isKdfWorkerResponse(event.data)) {
-      this.rejectPending(new Error("Malformed KDF worker response"));
+      this.fail(new Error("Malformed KDF worker response"));
       return;
     }
     const pending = this.pending.get(event.data.id);
@@ -75,14 +69,21 @@ export class KdfWorkerClient {
 
   private readonly onError = (event: ErrorEvent): void => {
     event.preventDefault();
-    this.rejectPending(new Error("KDF worker failed"));
+    this.fail(new Error("KDF worker failed"));
   };
 
   private readonly onMessageError = (): void => {
-    this.rejectPending(new Error("KDF worker message could not be deserialized"));
+    this.fail(new Error("KDF worker message could not be deserialized"));
   };
 
-  private rejectPending(error: Error): void {
+  /** A protocol/runtime fault is terminal: stop dispatch and reject every waiter. */
+  private fail(error: Error): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.worker.removeEventListener("message", this.onMessage);
+    this.worker.removeEventListener("error", this.onError);
+    this.worker.removeEventListener("messageerror", this.onMessageError);
+    this.worker.terminate();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
   }
