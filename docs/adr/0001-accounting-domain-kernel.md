@@ -58,3 +58,21 @@ Exact arithmetic and explicit validation are deterministic and dependency-free. 
 - The application adapter must provide accurate account mapping roots and the appropriate pre-closing snapshot when required.
 - The report remains single-currency and pure. Cash flow here is a cash/bank movement summary, not a full indirect-method statement of cash flows.
 - Persistence, API, export formatting and UI rendering remain outside the domain service.
+
+
+## ADR-0004: Subsidiary Ledger Reconciliation
+
+- Status: Implemented in feature branch; CI validation pending
+- Scope: reconcile receivables/payables control accounts with party-level journal balances
+
+### Decision
+- Use stable `party_id` values as the only party identity in the domain; display names are resolved outside the domain.
+- Require explicit receivables and payables control-account codes. Validate that both accounts exist, are active, are distinct, and belong to Asset and Liability groups respectively.
+- Calculate party balances from the same selected, validated journal population and apply the exact same date-range, opening-snapshot, draft and closing-entry policies as the trial balance.
+- Report missing party IDs as unassigned balances and non-empty IDs absent from the supplied party catalogue as unknown-party balances. Preserve per-party totals and source journal-line detail for auditability.
+- Use fixed-scale checked Money arithmetic. Do not apply the legacy 10 IRR tolerance or silently round/repair differences; reconciliation is exact.
+
+### Consequences and boundaries
+- The application adapter must provide the authoritative set of known party IDs and map legacy party names to stable IDs before calling the domain service.
+- This slice is single-currency and GL-journal based. It does not read invoices, payments, persistence, or UI state.
+- Party labels and localization remain presentation/application responsibilities.
