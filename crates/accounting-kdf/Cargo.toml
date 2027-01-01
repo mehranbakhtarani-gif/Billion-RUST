@@ -4,10 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Narrow Argon2id key-derivation prototype shared by native and browser WASM targets"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
-description = "Narrow Argon2id key-derivation prototype shared by native and browser WASM targets"
 
 [dependencies]
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
