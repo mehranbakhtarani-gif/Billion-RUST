@@ -2,7 +2,7 @@
 
 > **هدف این فایل:** مرجع واحد برای ثبت کارهای انجام‌شده، کارهای نیمه‌تمام و مسیر باقی‌مانده پروژه. این فایل باید در هر مرحله توسعه به‌روزرسانی شود؛ وضعیت‌ها بر اساس کد، تست و شواهد مخزن تعیین می‌شوند، نه صرفاً برنامه یا سند طراحی.
 
-- آخرین بازبینی: 2027-01-01
+- آخرین بازبینی: 2027-01-02
 - آخرین اعتبارسنجی مرحله ۳۲: PWA CI شماره [53185979108](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53185979108) و Rust CI شماره [53185979208](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53185979208) روی commit `1f608c7cb144561e6a197e7db9189c7560d67e82` موفق شدند.
 - آخرین اصلاح امنیتی: envelope کلید DEK پیش از اجرای KDF اعتبارسنجی می‌شود؛ تست تضمین می‌کند envelope خراب باعث اجرای KDF نمی‌شود. تست race خواندن IndexedDB نیز هم لغو تراکنش و هم invalidation نشست را به‌عنوان شکست امن می‌پذیرد.
 - آخرین اصلاح CI مرورگری: اجرای PWA شماره [53175123973](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175123973) موفق شد؛ شامل build ماژول KDF مرورگر، TypeScript check، تست‌های Vitest، تست‌های Playwright/Chromium و Vite build. اجرای Rust شماره [53175179111](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53175179111) نیز موفق شد؛ شامل fmt، workspace tests، Clippy با warnings-as-errors و بررسی‌های PostgreSQL.
@@ -617,8 +617,8 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [x] افزودن harness مرورگری متصل به runtime واقعی PWA، IndexedDB مشترک و BroadcastChannel واقعی.
 - [x] هماهنگ‌کردن شروع دو عملیات rewrap از دو تب با barrier مستقل تست، بدون فرض ترتیب رسیدن رویدادهای آماده‌بودن.
 - [x] بررسی قفل‌شدن هر دو نشست پس از رقابت و اطمینان از اینکه envelope نهایی فقط با یکی از سه گذرواژهٔ قدیمی/جدید قابل بازشدن است.
-- [ ] اجرای PWA CI شامل Chromium و Rust CI روی HEAD جدید و بررسی نتیجهٔ واقعی.
-- [ ] در صورت شکست تست، بررسی لاگ و اصلاح با SHA تازه؛ هیچ نتیجه‌ای پیش از CI موفق اعلام نشود.
+- [x] اجرای PWA CI شامل Chromium و Rust CI روی commit کد `06d436449c9042a19be2e11537268fe139027d7a`؛ هر دو موفق شدند: [PWA #53202948818](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53202948818) و [Rust #53202948784](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53202948784).
+- [x] تست مرورگری دو تب و تست‌های Rust بدون شکست اجرا شدند؛ مورد شکست نیازمند اصلاح وجود نداشت.
 
 این تست رفتار رقابت را در Chromium و با runtime واقعی بررسی می‌کند؛ به‌تنهایی جایگزین آزمون چندمرورگری، tab suspend/crash، quota exhaustion یا بازبینی مستقل رمزنگاری نیست. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
 
@@ -635,3 +635,6 @@ ADR: docs/architecture/adr-pwa-dek-rotation.md
 - [ ] مهاجرت امن رکوردهای prototype بدون استفادهٔ مجدد از DEK با nonce state نامعلوم.
 
 سند معماری: [adr-pwa-aes-gcm-nonce-lifecycle.md](architecture/adr-pwa-aes-gcm-nonce-lifecycle.md). این مرحله فعلاً طراحی است؛ تولید nonce در کد همچنان تصادفی و prototype-only است و تا تکمیل allocator و بازبینی مستقل نباید production-safe تلقی شود. UI محصول تغییر نکرده و `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+اعتبارسنجی زیرمرحله ۳۷: PWA CI شماره 53202948818 و Rust CI شماره 53202948784 روی commit کد `06d436449c9042a19be2e11537268fe139027d7a` موفق شدند. سند زیرمرحله ۳۸ و این به‌روزرسانی ROADMAP صرفاً مستنداتی هستند؛ برای commitهای مستنداتی اخیر اجرای CI جدیدی در GitHub گزارش نشده است.
