@@ -268,3 +268,22 @@ RESET ROLE;
 RESET app.tenant_id;
 DROP OWNED BY billion_idempotency_test;
 DROP ROLE billion_idempotency_test;
+
+-- The runtime role must not be able to mutate authorization or accounting
+-- reference data; UPDATE is limited to the posting state and idempotency rows.
+DO $$
+BEGIN
+    IF has_column_privilege('billion_runtime_test', 'tenant_memberships', 'status', 'UPDATE')
+       OR has_column_privilege('billion_runtime_test', 'tenant_role_permissions', 'permission_key', 'UPDATE')
+       OR has_column_privilege('billion_runtime_test', 'accounts', 'is_active', 'UPDATE')
+       OR has_column_privilege('billion_runtime_test', 'fiscal_periods', 'status', 'UPDATE')
+       OR has_column_privilege('billion_runtime_test', 'journal_lines', 'description', 'UPDATE') THEN
+        RAISE EXCEPTION 'runtime role has an unexpected UPDATE privilege on protected tables';
+    END IF;
+    IF has_table_privilege('billion_runtime_test', 'journal_lines', 'DELETE')
+       OR has_table_privilege('billion_runtime_test', 'accounts', 'DELETE')
+       OR has_table_privilege('billion_runtime_test', 'tenant_memberships', 'DELETE') THEN
+        RAISE EXCEPTION 'runtime role has an unexpected DELETE privilege';
+    END IF;
+END;
+$$;
