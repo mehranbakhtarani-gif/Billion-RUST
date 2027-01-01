@@ -21,6 +21,9 @@ GRANT UPDATE (status, posted_by, posted_at, updated_at, version)
 GRANT INSERT ON audit_events TO billion_runtime_test;
 GRANT INSERT, UPDATE ON command_idempotency TO billion_runtime_test;
 GRANT SELECT, INSERT ON tenant_devices, sync_operations, sync_operation_results TO billion_runtime_test;
+GRANT UPDATE (revoked_at) ON tenant_devices TO billion_runtime_test;
+GRANT SELECT, INSERT ON device_enrollment_challenges TO billion_runtime_test;
+GRANT UPDATE (consumed_at) ON device_enrollment_challenges TO billion_runtime_test;
 
 DO $$
 DECLARE
@@ -299,7 +302,9 @@ BEGIN
        OR has_table_privilege('billion_runtime_test', 'tenant_memberships', 'DELETE') OR has_table_privilege('billion_runtime_test', 'sync_operations', 'UPDATE')
        OR has_table_privilege('billion_runtime_test', 'sync_operations', 'DELETE')
        OR has_table_privilege('billion_runtime_test', 'sync_operation_results', 'UPDATE')
-       OR has_table_privilege('billion_runtime_test', 'sync_operation_results', 'DELETE') THEN
+       OR has_table_privilege('billion_runtime_test', 'sync_operation_results', 'DELETE')
+       OR has_table_privilege('billion_runtime_test', 'tenant_devices', 'DELETE')
+       OR has_table_privilege('billion_runtime_test', 'device_enrollment_challenges', 'DELETE') THEN
         RAISE EXCEPTION 'runtime role has an unexpected DELETE privilege';
     END IF;
 END;
