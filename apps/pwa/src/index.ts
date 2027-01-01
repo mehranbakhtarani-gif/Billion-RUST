@@ -30,3 +30,7 @@ export {
   type CreatedWorkspaceKey,
   type KdfKeyDeriver
 } from "./key-vault.js";
+export {
+  WorkspaceKeySession,
+  type WorkspaceKeySessionState
+} from "./key-session.js";
