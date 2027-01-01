@@ -279,14 +279,17 @@ export class IndexedDbLocalStore {
     await completed;
   }
 
-  /** Creates an isolated nonce namespace. It is not yet bound to the DEK envelope/AAD. */
-  async createNonceNamespace(generationId: string): Promise<void> {
+  /** Creates an isolated nonce namespace from the prefix in its key-generation descriptor. */
+  async createNonceNamespace(generationId: string, noncePrefix: Uint8Array): Promise<void> {
     if (typeof generationId !== "string" || generationId.length === 0 || generationId.length > 256) {
       throw new TypeError("generationId is required");
     }
+    if (!(noncePrefix instanceof Uint8Array) || noncePrefix.byteLength !== 4) {
+      throw new TypeError("A four-byte key-generation nonce prefix is required");
+    }
     const state: StoredNonceState = {
       generationId,
-      prefix: this.cryptoProvider.getRandomValues(new Uint8Array(4)),
+      prefix: Uint8Array.from(noncePrefix),
       nextCounter: "0"
     };
     const transaction = this.database.transaction(NONCE_STATE_STORE, "readwrite");
