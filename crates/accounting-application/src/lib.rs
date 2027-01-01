@@ -32,3 +32,7 @@ pub use offline_authorization::{
 pub mod sync_validation;
 
 pub use sync_validation::{PendingSyncOperation, PayloadDecryptionError, SyncTerminalDecision, SyncValidationContext, SyncValidationError, SyncValidationRepository, SyncValidationService, SyncValidationSummary, TenantPayloadDecryptor};
+
+pub mod offline_grants;
+
+pub use offline_grants::{OfflineGrantClaims, OfflineGrantCommandError, OfflineGrantCommands, OfflineGrantRepository, OfflineGrantService, OfflineGrantSigner};
