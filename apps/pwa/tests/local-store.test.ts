@@ -3,6 +3,7 @@ import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { createAesGcmKey, decryptRecord, encryptRecord } from "../src/crypto.js";
 import { IndexedDbLocalStore } from "../src/indexeddb.js";
+import { WorkspaceKeySession } from "../src/key-session.js";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 
@@ -45,6 +46,42 @@ describe("encrypted IndexedDB local store", () => {
     expect(raw).not.toContain("outbox-sensitive-content");
     expect(raw).not.toContain("tenant-a");
     expect(raw).not.toContain("device-a");
+  });
+
+
+  it("does not commit a revision/outbox pair when the workspace locks during encryption", async () => {
+    const key = await createAesGcmKey();
+    let release!: () => void;
+    let started!: () => void;
+    const encryptionStarted = new Promise<void>((resolve) => { started = resolve; });
+    const encryptionGate = new Promise<void>((resolve) => { release = resolve; });
+    const delayedCrypto = {
+      getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+      subtle: {
+        encrypt: async (...args: Parameters<SubtleCrypto["encrypt"]>) => {
+          started();
+          await encryptionGate;
+          return webcrypto.subtle.encrypt(...args);
+        }
+      }
+    } as unknown as Crypto;
+    const store = await IndexedDbLocalStore.open("test-" + crypto.randomUUID(), delayedCrypto);
+    stores.push(store);
+    const session = new WorkspaceKeySession();
+    session.activate(key);
+
+    const pending = store.commitRevisionAndOutboxWithSession(
+      session,
+      { tenantId: "tenant-a", deviceId: "device-a", schemaVersion: 1 },
+      encoder.encode("must-not-persist-revision"),
+      encoder.encode("must-not-persist-outbox")
+    );
+    await encryptionStarted;
+    session.lock();
+    release();
+
+    await expect(pending).rejects.toThrow();
+    expect(await store.readAll()).toHaveLength(0);
   });
 
   it("rejects ciphertext or authenticated-context tampering", async () => {
