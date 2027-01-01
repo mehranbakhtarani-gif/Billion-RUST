@@ -5,7 +5,7 @@
 - آخرین بازبینی: 2027-01-01
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- HEAD پیش از ثبت این به‌روزرسانی: `50e6041968980f33230fafb0b9f0e26c781b14c3`
+- HEAD پیش از ثبت این به‌روزرسانی: `b57c8a8e3bb2b1ff15228f3720289e015aed0989`
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
@@ -235,7 +235,7 @@
 - [x] خطای Clippy مربوط به lint مربوط به manual_range_contains در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شده است.
 - [x] اجرای CI پس از اصلاح Clippy: [Run 53106606957](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106606957) روی commit `91b70fed2b68971b58fbf907a4dc092f16428430` با نتیجه success کامل شد. این نتیجه مربوط به همان SHA است و به commitهای بعدی تعمیم داده نمی‌شود.
 - [x] اجرای CI برای تست‌های tamper بسته‌بندی کلید در commit `e3498783c347e5feeeb40ec8cef943e82c751a7b`؛ اجرای بعدی روی HEAD مستنداتی `50e6041968980f33230fafb0b9f0e26c781b14c3` نیز در [Run 53107657411](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53107657411) با نتیجه success کامل شد.
-- [ ] بررسی CI اختصاصی PWA پس از اضافه‌شدن workflow جدید؛ نتیجه آن باید روی commit حاوی apps/pwa ثبت شود.
+- [x] اجرای CI اختصاصی PWA پس از اضافه‌شدن workflow؛ type-check و تست‌ها روی commit `b57c8a8e3bb2b1ff15228f3720289e015aed0989` در [Push Run 53108188754](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53108188754) و [PR Run 53108194119](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53108194119) با نتیجه success کامل شدند. Rust checks همان SHA هنگام ثبت این سطر هنوز در حال اجرا بودند.
 - [ ] افزودن coverage هدفمند برای تمام قواعد Domain و مسیرهای حساس.
 - [ ] افزودن تست end-to-end از API تا PostgreSQL با role محدود برای تمام commandها.
 - [ ] افزودن تست end-to-end آفلاین از ثبت محلی تا پذیرش مرکزی و pull نتیجه.
@@ -289,7 +289,7 @@
 - [x] رمزنگاری revision و outbox پیش از بازکردن تراکنش و ثبت هر دو در یک تراکنش read-write؛ از await کردن WebCrypto داخل تراکنش IndexedDB اجتناب شده است.
 - [x] افزودن تست round-trip، بررسی عدم افشای متن/شناسه‌ها در رکورد خام، رد دستکاری ciphertext/AAD و رد کلید extractable.
 - [x] افزودن workflow مستقل GitHub Actions برای type-check و تست‌های PWA.
-- [ ] اجرای workflow جدید PWA روی commit این پیاده‌سازی و رفع خطاهای احتمالی آن.
+- [x] اجرای workflow جدید PWA روی commit اصلاح‌شده؛ اجرای type-check و تست‌ها در Push Run 53108188754 و PR Run 53108194119 موفق شد. خطای ناسازگاری نوع Node WebCrypto با Browser Crypto در تست‌ها اصلاح شد.
 - [ ] تکمیل key lifecycle، nonce lifecycle و سیاست restore/key rotation؛ nonce تصادفی ۹۶ بیتی فعلی به‌تنهایی تضمین کافی برای production در حجم بالا نیست.
 - [ ] تکمیل metadata/index encryption، multi-tab coordination، quota/eviction، migration، backup/restore و Service Worker.
 
@@ -298,3 +298,5 @@
 | تاریخ | تغییر |
 |---|---|
 | 2027-01-01 | ایجاد پایه اولیه PWA browser persistence در `apps/pwa`: AES-GCM envelope، AAD وابسته به tenant/device/record/schema/purpose، IndexedDB و commit اتمیک revision + outbox، تست‌های اولیه و workflow مستقل PWA. UI spec بدون تغییر ماند چون قرارداد صفحه/گردش‌کار تغییر نکرد. |
+
+| 2027-01-01 | اصلاح تست‌های PWA برای استفاده از نوع استاندارد Browser Crypto؛ خطای type-check اولیه رفع شد و workflow اختصاصی PWA در push و PR با نتیجه success کامل شد. Rust checks همان HEAD هنگام ثبت این به‌روزرسانی جداگانه در حال اجرا بود. |
