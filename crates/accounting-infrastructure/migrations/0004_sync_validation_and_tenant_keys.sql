@@ -21,12 +21,24 @@ CREATE POLICY tenant_data_keys_isolation ON tenant_data_keys
  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
 
 CREATE FUNCTION reject_tenant_data_key_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql AS $
 BEGIN
-    RAISE EXCEPTION 'tenant data-key metadata is immutable; rotate by inserting a new key'
-      USING ERRCODE = '55000';
+    IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.key_id IS DISTINCT FROM OLD.key_id
+       OR NEW.kms_key_reference IS DISTINCT FROM OLD.kms_key_reference
+       OR NEW.wrapped_data_key IS DISTINCT FROM OLD.wrapped_data_key
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at
+       OR NEW.rotated_from_key_id IS DISTINCT FROM OLD.rotated_from_key_id
+       OR NOT (
+           (OLD.status='active' AND NEW.status IN ('retiring','revoked'))
+           OR (OLD.status='retiring' AND NEW.status='revoked')
+       ) THEN
+        RAISE EXCEPTION 'tenant data-key metadata is immutable; only forward status transitions are allowed'
+          USING ERRCODE = '55000';
+    END IF;
+    RETURN NEW;
 END;
-$$;
+$;
 CREATE TRIGGER tenant_data_keys_immutable
 BEFORE UPDATE OR DELETE ON tenant_data_keys
 FOR EACH ROW EXECUTE FUNCTION reject_tenant_data_key_mutation();
