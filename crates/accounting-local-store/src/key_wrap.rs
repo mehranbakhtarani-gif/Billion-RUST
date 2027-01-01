@@ -133,13 +133,13 @@ mod tests {
         let wrapped = wrap_workspace_key("۱۲۳۴۵۶", "tenant-a", "device-a", &dek).unwrap();
         let unlocked = unwrap_workspace_key("123456", "tenant-a", "device-a", &wrapped).unwrap();
         assert_eq!(unlocked.fingerprint(), dek.fingerprint());
-        assert_eq!(
+        assert!(matches!(
             unwrap_workspace_key("654321", "tenant-a", "device-a", &wrapped),
             Err(KeyWrapError::AuthenticationFailed)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             unwrap_workspace_key("123456", "tenant-b", "device-a", &wrapped),
             Err(KeyWrapError::InvalidEnvelope)
-        );
+        ));
     }
 }
