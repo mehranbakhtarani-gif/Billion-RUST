@@ -1,6 +1,10 @@
-# Infrastructure and Persistence Decision — Pending
+# Infrastructure and Persistence Decision — Selected Direction
 
 Last reviewed: 2027-01-01
+
+## Product operating model
+
+The product is a multi-user, multi-device company accounting system. It requires a central authoritative ledger and supports offline capture of drafts. The server is the sole authority for posting; a disconnected device must never represent a draft as Posted.
 
 ## Legacy evidence from Hesab2
 
@@ -12,51 +16,37 @@ The existing application does not have one simple persistence mechanism:
 - A server path also exists: Express, Firebase/local-session authentication and PostgreSQL accessed through Drizzle. Its current schema includes workspace collections stored as JSONB, sync operations, invitations and backups.
 - The legacy system therefore combines local-first browser storage, optional device sync and a server-side workspace store. These are behavioral references, not an instruction to copy the old persistence design.
 
-## Accounting-specific implications
+## Selected architecture
 
-- Posted journal entries need a single authoritative transactional boundary. A sync merge must never bypass Domain posting validation or silently rewrite a posted journal.
-- Concurrent posting requires locking or optimistic concurrency with explicit conflict handling, unique document identity and an audit trail.
-- Offline draft capture can be supported separately from authoritative posting. An offline device must not label a journal Posted until the authoritative posting transaction succeeds.
-- Backups, sync operation logs and accounting records have different retention, security and recovery requirements; they should not be collapsed into one generic JSON collection.
-- The old Supabase sync SQL contains permissive RLS policies with unconditional `using (true)` / `with check (true)` rules. Those policies must not be copied into a new deployment.
+- PostgreSQL is the source of truth for posted journals, chart of accounts, fiscal periods, permissions, document numbering and audit events.
+- A Rust backend owns Application orchestration, Domain validation and database transaction boundaries.
+- The HTTP adapter is Axum, running on Tokio.
+- SQLx is the selected asynchronous PostgreSQL access layer, using explicit SQL and versioned SQL migrations.
+- The browser UI may use IndexedDB as a local cache and outbox for offline drafts and sync metadata. IndexedDB is not authoritative for posted accounting records.
+- Application ports are runtime-agnostic async contracts. `async-trait` is used where object-safe async transaction ports are required; Application does not depend on Tokio, Axum or SQLx.
 
-## Candidate designs
+## Accounting and synchronization invariants
 
-### A. Server-authoritative PostgreSQL + Rust API + browser offline cache
+- A journal may be created or edited offline as a local draft, with a client-generated stable identifier and local status distinct from server posting status.
+- A draft sync request is idempotent. Retries must not create duplicate server drafts or duplicate postings.
+- Server posting re-loads and locks the authoritative journal, chart and fiscal period inside one PostgreSQL transaction; it re-runs Domain validation before posting.
+- The posting transaction must atomically persist the posted journal, ledger effects, document-number reservation, audit event and idempotency result. If any step fails, all changes roll back.
+- Concurrent edits use explicit version checks and conflict responses. Posted journals are immutable; corrections use separately authorized reversal/correction workflows.
+- A device must not merge or overwrite a posted server journal through generic field-level conflict resolution.
+- Offline drafts remain visibly pending until the server confirms the relevant operation. Conflict and permission failures must be surfaced, not silently discarded.
+- Tenant/workspace scope is derived from authenticated server identity and enforced in every repository query and mutation. Client-supplied tenant IDs or roles are not authorization evidence.
+- The old Supabase sync SQL contains permissive RLS policies with unconditional `using (true)` / `with check (true)` rules. Those policies must not be copied.
 
-- PostgreSQL is the source of truth for posted accounting records, fiscal periods, chart versions, permissions and audit events.
-- Rust owns application/domain orchestration and the transaction boundary; the browser's IndexedDB is a cache/outbox for offline drafts and sync metadata.
-- Best fit when multiple company users/devices must share the same ledger and concurrent posting must be strongly consistent.
-- Requires a defined hosting model, identity provider, offline conflict workflow and a production security model.
+## Technology rationale and alternatives
 
-### B. Browser-local IndexedDB + Rust/WASM accounting core
+- Axum + Tokio + SQLx is selected for an asynchronous Rust HTTP service, native async database access, explicit SQL, and clear transaction control.
+- SQLx is preferred over a generic JSONB-only workspace store for core accounting tables: relational constraints, unique indexes, foreign keys, row locks and explicit migrations are required for ledger integrity.
+- A separate offline outbox is preferred over multi-master merging of posted accounting data. Accounting posting is a server-authoritative command, not a last-write-wins synchronization event.
+- Authentication provider remains undecided. The current Hesab2 Firebase/local-session implementation is evidence only; it is not automatically carried forward.
+- Hosting, backup/recovery targets, encryption/key management and deployment topology remain to be designed before production deployment.
 
-- The browser stores the authoritative local data; Rust domain logic is compiled to WebAssembly and invoked from the UI.
-- Best fit for a single-user or single-device offline application.
-- Multi-device collaboration, centralized authorization, reliable shared backups and cross-device document numbering become additional systems rather than native database capabilities.
+## Async Application port migration
 
-### C. Local SQLite + Rust application/backend
+Application read, authorization and transaction ports and their use cases now use async contracts. The posting command explicitly begins a transaction, commits only after validation and persistence succeed, and explicitly rolls back on command errors. The Infrastructure adapter must implement the same contract with a real PostgreSQL transaction and keep the journal lock through commit.
 
-- SQLite provides ACID transactions and durable local persistence without a database server.
-- Best fit for one workstation or a single local installation that must work offline.
-- Multi-device concurrent writes and remote collaboration require a separate replication/synchronization design.
-
-## Provisional recommendation
-
-If the intended product remains a company accounting system used by multiple people/devices, candidate A is the strongest default: PostgreSQL as the authoritative ledger, a Rust backend for application use cases, and IndexedDB only as an offline cache/outbox. If the intended deployment is one local workstation, candidate C is simpler and avoids introducing a server.
-
-No persistence technology or Infrastructure adapter is selected or implemented by this document.
-
-## Port compatibility work required before Infrastructure
-
-The current Application ports are synchronous and were validated with in-memory test adapters. A network-backed PostgreSQL adapter is naturally asynchronous; before implementing it, the Application read/write ports and use cases must be revised to an async contract (or an explicitly selected synchronous database strategy must be adopted). Do not build an Infrastructure adapter against the current sync ports and then retrofit async behavior later.
-
-## Decision required
-
-Confirm the intended operating model before selecting the adapter:
-
-1. Multi-user / multi-device with a central shared ledger, including offline draft capture.
-2. One local workstation with offline-first local accounting.
-3. Another deployment model, such as a private local network installation.
-
-No real company data, demo data or runtime seed data was introduced during this analysis.
+No PostgreSQL adapter, API server, browser sync implementation or runtime seed data has been introduced yet.
