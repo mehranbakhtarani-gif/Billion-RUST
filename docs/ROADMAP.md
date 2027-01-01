@@ -12,6 +12,9 @@
 
 ## وضعیت آخرین اعتبارسنجی CI
 
+- اجرای CI شماره [53107002356](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53107002356) روی commit کد `e3498783c347e5feeeb40ec8cef943e82c751a7b` با نتیجه success کامل شد؛ این نتیجه تست‌های tamper بسته‌بندی کلید را نیز پوشش می‌دهد. commitهای مستنداتی بعدی باید جداگانه با PR head تطبیق داده شوند.
+
+
 - آخرین اجرای بررسی‌شده پیش از اصلاح Clippy، روی HEAD برابر با `7478bc3c2cda0f925076d2cd0c1e9c142e2bf990`، در [اجرای CI شماره 53106161981](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106161981) ناموفق شد.
 - `cargo fmt --all` و `cargo test --workspace --all-targets` موفق شدند؛ Clippy به‌دلیل lint مربوط به `manual_range_contains` در اعتبارسنجی نسخه schema محلی شکست خورد و مراحل PostgreSQL اجرا نشدند.
 - عبارت مقایسه بازه در `crates/accounting-local-store/src/lib.rs` در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شد. نتیجه CI روی HEAD جدید هنوز باید بررسی شود؛ این اصلاح تا تأیید اجرای جدید، موفقیت CI محسوب نمی‌شود.
@@ -133,6 +136,17 @@
 - [ ] تکمیل تست چنددستگاهی برای duplicate delivery، پاسخ خارج از ترتیب، قطع شبکه، restart و clock skew.
 - [ ] تکمیل تست tenant isolation و revocation هنگام اتصال مجدد.
 - [ ] اثبات همگام‌سازی کامل در سناریوی واقعی چند کاربر و چند دستگاه.
+
+## 8. مرز Rust، WebAssembly و PWA
+
+- [x] تعیین مسئولیت Rust برای Domain، Application، قواعد حسابداری، محاسبات دقیق و مرجع authoritative سمت سرور.
+- [x] تعیین مسئولیت React/TypeScript برای Presentation و APIهای بومی مرورگر (IndexedDB، WebCrypto و Service Worker).
+- [x] ثبت سیاست استفاده محدود و هدفمند از WebAssembly برای اجرای مشترک منطق محاسباتی Domain؛ WASM جایگزین مرورگر، ذخیره‌سازی، رمزنگاری یا مجوزدهی سرور نیست.
+- [ ] انتخاب اولین use case واقعی برای facade مبتنی بر WASM؛ تا پیش از اثبات نیاز، crate و dependency جدید اضافه نشود.
+- [ ] افزودن build target wasm و parity tests در CI پس از تثبیت use case و DTOهای facade.
+- [ ] افزودن typed TypeScript adapter و اجرای محاسبات سنگین در Web Worker در صورت نیاز اندازه‌گیری‌شده.
+
+سند معماری: [rust-wasm-pwa-boundary.md](architecture/rust-wasm-pwa-boundary.md). این سند تصمیم معماری است و به معنی وجود frontend یا WASM اجرایی نیست.
 
 ## 8. ذخیره‌سازی محلی و امنیت داده آفلاین
 
