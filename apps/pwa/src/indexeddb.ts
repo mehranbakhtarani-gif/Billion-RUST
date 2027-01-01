@@ -1,5 +1,6 @@
 import { encryptRecord, type EncryptedRecord } from "./crypto.js";
 import type { WrappedDekEnvelope } from "./key-envelope.js";
+import type { WorkspaceKeySession } from "./key-session.js";
 
 const DATABASE_VERSION = 2;
 const RECORDS_STORE = "encrypted_records";
@@ -85,9 +86,11 @@ export class IndexedDbLocalStore {
     key: CryptoKey,
     context: CommitContext,
     revisionBytes: Uint8Array,
-    outboxBytes: Uint8Array
+    outboxBytes: Uint8Array,
+    signal?: AbortSignal
   ): Promise<CommitResult> {
     // WebCrypto runs before the transaction; awaiting it inside IDB can auto-commit.
+    if (signal?.aborted) throw new DOMException("Operation aborted", "AbortError");
     const revisionRecordId = opaqueId(this.cryptoProvider);
     const outboxRecordId = opaqueId(this.cryptoProvider);
 
@@ -100,18 +103,45 @@ export class IndexedDbLocalStore {
       }, outboxBytes, this.cryptoProvider)
     ]);
 
+    if (signal?.aborted) throw new DOMException("Operation aborted", "AbortError");
     const transaction = this.database.transaction(RECORDS_STORE, "readwrite");
+    const abortTransaction = () => {
+      try { transaction.abort(); } catch { /* transaction already completed */ }
+    };
+    signal?.addEventListener("abort", abortTransaction, { once: true });
     const completed = transactionDone(transaction);
     try {
-      const store = transaction.objectStore(RECORDS_STORE);
-      store.put({ recordId: revisionRecordId, envelope: revisionEnvelope } satisfies StoredRecord);
-      store.put({ recordId: outboxRecordId, envelope: outboxEnvelope } satisfies StoredRecord);
+      if (signal?.aborted) abortTransaction();
+      else {
+        const records = transaction.objectStore(RECORDS_STORE);
+        records.put({ recordId: revisionRecordId, envelope: revisionEnvelope } satisfies StoredRecord);
+        records.put({ recordId: outboxRecordId, envelope: outboxEnvelope } satisfies StoredRecord);
+      }
+      await completed;
+      if (signal?.aborted) throw new DOMException("Operation aborted", "AbortError");
+      return { revisionRecordId, outboxRecordId };
     } catch (error) {
-      transaction.abort();
+      abortTransaction();
       throw error;
+    } finally {
+      signal?.removeEventListener("abort", abortTransaction);
     }
-    await completed;
-    return { revisionRecordId, outboxRecordId };
+  }
+
+  /**
+   * Commits a revision and its outbox item under the active workspace session.
+   * Lock aborts encryption before the transaction or aborts the transaction
+   * itself. The pair is never intentionally committed partially.
+   */
+  async commitRevisionAndOutboxWithSession(
+    session: WorkspaceKeySession,
+    context: CommitContext,
+    revisionBytes: Uint8Array,
+    outboxBytes: Uint8Array
+  ): Promise<CommitResult> {
+    return session.withKey((key, signal) =>
+      this.commitRevisionAndOutbox(key, context, revisionBytes, outboxBytes, signal)
+    );
   }
 
   async read(recordId: string): Promise<EncryptedRecord | undefined> {
