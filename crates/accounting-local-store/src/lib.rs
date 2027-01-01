@@ -1,5 +1,7 @@
-#[rustfmt::skip]
 pub mod cipher;
+#[rustfmt::skip]
+mod store_impl {
+#[rustfmt::skip]
 //! Durable per-device SQLite store. Business payloads are stored as ciphertext only.
 use std::str::FromStr;
 
@@ -272,3 +274,6 @@ mod tests {
         assert_eq!(store.load_pull_cursor("tenant").await.unwrap(), Some("cursor-1".into()));
     }
 }
+
+}
+pub use store_impl::*;
