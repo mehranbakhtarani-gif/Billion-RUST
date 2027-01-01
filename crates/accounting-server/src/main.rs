@@ -12,7 +12,7 @@ use axum::{
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::net::TcpListener;
-use tracing_subscriber::{util::SubscriberInitExt, EnvFilter};
+use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ServerError {
