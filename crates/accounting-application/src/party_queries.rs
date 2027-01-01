@@ -17,7 +17,7 @@ pub struct PartyAttributionRequest {
 }
 
 impl<R: AccountingReadRepository + PartyDirectoryReadRepository> crate::queries::AccountingQueries<R> {
-    pub fn party_attribution(
+    pub async fn party_attribution(
         &self,
         request: PartyAttributionRequest,
     ) -> Result<PartyAttributionReportDto, ApplicationError> {
@@ -29,12 +29,12 @@ impl<R: AccountingReadRepository + PartyDirectoryReadRepository> crate::queries:
         ).map_err(ApplicationError::InvalidRequest)?
             .with_drafts(if request.trial_balance.include_drafts { DraftPolicy::IncludeForPreview } else { DraftPolicy::Exclude })
             .with_closing_entries(if request.trial_balance.include_closing_entries { ClosingEntryPolicy::Include } else { ClosingEntryPolicy::Exclude });
-        let chart = self.repository.load_chart_of_accounts()?;
+        let chart = self.repository.load_chart_of_accounts().await?;
         let records = self.repository.load_ledger_records(
             request.trial_balance.date_to,
             request.trial_balance.include_drafts,
-        )?;
-        let known_party_ids = self.repository.load_known_party_ids()?;
+        ).await?;
+        let known_party_ids = self.repository.load_known_party_ids().await?;
         let entries: Vec<LedgerEntry<'_>> = records.iter()
             .map(|r| LedgerEntry { journal: &r.journal, kind: r.kind }).collect();
         let report = reconcile_subsidiary_control_accounts(
