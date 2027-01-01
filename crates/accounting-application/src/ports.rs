@@ -69,3 +69,13 @@ pub trait AccountingUnitOfWork {
     where
         F: FnOnce(&mut dyn JournalPostingTransaction) -> Result<T, crate::queries::ApplicationError>;
 }
+
+
+impl<T: AccountingUnitOfWork + ?Sized> AccountingUnitOfWork for &T {
+    fn with_transaction<R, F>(&self, operation: F) -> Result<R, crate::queries::ApplicationError>
+    where
+        F: FnOnce(&mut dyn JournalPostingTransaction) -> Result<R, crate::queries::ApplicationError>,
+    {
+        (**self).with_transaction(operation)
+    }
+}
