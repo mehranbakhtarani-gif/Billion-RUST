@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Workspace lock coordination</title></head>
+<body>
+  <output id="state" data-status="starting">Starting…</output>
+  <button id="lock" type="button" disabled>Lock workspace</button>
+  <script type="module">
+    import { WorkspaceKeySession, createWorkspaceKeyTabCoordinator } from "../../src/index.ts";
+
+    const output = document.querySelector("#state");
+    const button = document.querySelector("#lock");
+    const scope = new URLSearchParams(location.search).get("scope");
+    if (!scope) throw new Error("Missing test scope");
+
+    const session = new WorkspaceKeySession();
+    const coordinator = createWorkspaceKeyTabCoordinator(session, scope);
+    const key = await crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+    );
+    session.activate(key);
+    output.dataset.status = session.state;
+    output.textContent = session.state;
+    button.disabled = false;
+    button.addEventListener("click", () => {
+      coordinator.lock();
+      output.dataset.status = session.state;
+      output.textContent = session.state;
+    });
+    coordinator["channel"]?.addEventListener?.("message", () => {});
+    window.addEventListener("pagehide", () => {
+      coordinator.dispose();
+      session.lock();
+    }, { once: true });
+    // Keep the visible state synchronized when another tab publishes a lock.
+    const observer = new BroadcastChannel(`billion-rust:workspace-key:v1:${scope}`);
+    observer.addEventListener("message", () => {
+      queueMicrotask(() => {
+        output.dataset.status = session.state;
+        output.textContent = session.state;
+      });
+    });
+    window.addEventListener("pagehide", () => observer.close(), { once: true });
+  </script>
+</body>
+</html>
