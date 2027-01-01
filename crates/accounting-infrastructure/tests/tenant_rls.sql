@@ -397,7 +397,7 @@ CREATE ROLE billion_sync_validator_test LOGIN PASSWORD 'ci_validator_only'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 GRANT CONNECT ON DATABASE billion_rust_test TO billion_sync_validator_test;
 GRANT USAGE ON SCHEMA public TO billion_sync_validator_test;
-GRANT EXECUTE ON FUNCTION public.claim_sync_validation_tenants(integer) TO billion_sync_validator_test;
+GRANT EXECUTE ON FUNCTION public.list_ready_sync_validation_tenants(integer) TO billion_sync_validator_test;
 GRANT SELECT ON sync_operations, tenant_devices, tenant_memberships, tenant_roles,
     tenant_role_permissions, tenants, accounts, parties, fiscal_periods, tenant_data_keys,
     sync_validation_jobs, sync_operation_decisions, journal_entries TO billion_sync_validator_test;
@@ -417,8 +417,8 @@ BEGIN
        OR has_table_privilege('billion_runtime_test', 'sync_operation_decisions', 'INSERT')
        OR has_table_privilege('billion_runtime_test', 'sync_validation_jobs', 'SELECT')
        OR has_table_privilege('billion_runtime_test', 'tenant_data_keys', 'SELECT')
-       OR NOT has_function_privilege('billion_sync_validator_test', 'public.claim_sync_validation_tenants(integer)', 'EXECUTE')
-       OR has_function_privilege('billion_runtime_test', 'public.claim_sync_validation_tenants(integer)', 'EXECUTE') THEN
+       OR NOT has_function_privilege('billion_sync_validator_test', 'public.list_ready_sync_validation_tenants(integer)', 'EXECUTE')
+       OR has_function_privilege('billion_runtime_test', 'public.list_ready_sync_validation_tenants(integer)', 'EXECUTE') THEN
         RAISE EXCEPTION 'sync validator and API runtime role boundaries are invalid';
     END IF;
 END;$$;
