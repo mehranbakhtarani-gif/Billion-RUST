@@ -1,5 +1,6 @@
 import {
   createWrappedDek,
+  rewrapWrappedDek,
   unwrapDek,
   validateWrappedDekEnvelope,
   type KeyEnvelopeContext,
