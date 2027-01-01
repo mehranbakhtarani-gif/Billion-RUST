@@ -1162,12 +1162,15 @@ impl SyncValidationRepository for PgSyncValidationRepository {
             let row = database(sqlx::query(
                 "SELECT actor_user_id::text AS actor_id, device_id::text AS device_id,
                         operation_id::text AS operation_id, aggregate_type, aggregate_id,
-                        aggregate_revision, schema_version, encrypted_payload
+                        aggregate_revision, schema_version, payload_hash, encrypted_payload
                  FROM sync_operations
                  WHERE tenant_id=$1 AND operation_id=$2"
             ).bind(tenant).bind(operation_id).fetch_one(&mut *tx).await)?;
             let aggregate_revision: i64 = database(row.try_get("aggregate_revision"))?;
             let schema_version: i32 = database(row.try_get("schema_version"))?;
+            let payload_hash: Vec<u8> = database(row.try_get("payload_hash"))?;
+            let payload_hash: [u8; 32] = payload_hash.try_into()
+                .map_err(|_| repository_error("invalid_payload_hash", "stored payload hash is invalid"))?;
             operations.push(PendingSyncOperation {
                 tenant_id: tenant.to_string(),
                 actor_id: database(row.try_get("actor_id"))?,
@@ -1179,6 +1182,7 @@ impl SyncValidationRepository for PgSyncValidationRepository {
                     .map_err(|_| repository_error("invalid_sync_revision", "aggregate revision is invalid"))?,
                 schema_version: u32::try_from(schema_version)
                     .map_err(|_| repository_error("invalid_sync_schema", "schema version is invalid"))?,
+                payload_hash,
                 encrypted_payload: database(row.try_get("encrypted_payload"))?,
             });
         }
