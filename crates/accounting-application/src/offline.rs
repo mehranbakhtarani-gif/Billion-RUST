@@ -96,6 +96,14 @@ pub struct SyncPullPage {
 
 #[async_trait]
 pub trait LocalAccountingStore: Send + Sync {
+    /// Reserves a monotonically increasing sequence for one tenant/device. Gaps are safe.
+    async fn allocate_device_sequence(&self, tenant_id: &str, device_id: &str) -> Result<u64, LocalStoreError>;
+    /// Reads the latest locally available encrypted revision without requiring network access.
+    async fn load_latest_aggregate(
+        &self, tenant_id: &str, aggregate_type: &str, aggregate_id: &str,
+    ) -> Result<Option<PulledRecord>, LocalStoreError>;
+    /// Persists an editable local draft without placing it in the central outbox.
+    async fn save_local_draft(&self, envelope: &LocalOperationEnvelope) -> Result<(), LocalStoreError>;
     /// Atomically persists the encrypted aggregate revision and its immutable outbox item.
     /// The operation ID and device sequence are unique within their documented scopes.
     async fn commit_local_operation(&self, item: &LocalOutboxItem) -> Result<(), LocalStoreError>;
