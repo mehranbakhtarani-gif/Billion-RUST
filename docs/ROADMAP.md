@@ -524,7 +524,7 @@
 - [x] افزودن تست ترکیبی برای ساخت runtime، persist/unlock، قفل، dispose و مسیر شکست initialization.
 - [x] اتصال پیام lock دریافتی از تب دیگر به generation مربوط به lifecycle؛ enrollment در حال persistence نیز با lock بین‌تب supersede و envelope تازه‌اش cleanup می‌شود.
 - [x] مستندسازی قرارداد scope opaque مشترک بین تب‌های یک workspace؛ شناسه tenant/user یا داده محرمانه نباید در نام کانال قرار گیرد.
-- [ ] اجرای PWA CI روی commit این مرحله و بررسی check، unit tests، Playwright و build؛ اجرای CI فعلی پس از این اصلاح در انتظار نتیجه است.
+- [x] اجرای PWA CI روی commit `52e51e1395d856d3ff67a3f12d182c64e9810c7e` موفق بود؛ check، unit tests، Playwright و build همگی موفق شدند (Run 53183032560).
 - [ ] اتصال runtime به اپلیکیشن میزبان واقعی: احراز هویت، logout، تغییر tenant/workspace، navigation و Service Worker هنوز در PWA وجود ندارند.
 - [ ] افزودن تست مرورگر واقعی برای دو تب مجزا و قفل workspace در تب دیگر؛ تست فعلی composition از کانال fake استفاده می‌کند.
 - [ ] تکمیل passphrase policy، recovery، rotation، nonce lifecycle، backup/restore، metadata/index encryption و بررسی امنیتی مستقل.
