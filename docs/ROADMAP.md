@@ -370,7 +370,7 @@
 - [x] مقاوم‌سازی اعتبارسنجی پاسخ Worker در برابر metadata ناقص یا `usages` نامعتبر برای CryptoKey؛ افزودن آزمون رگرسیون.
 - [x] افزودن factory مبتنی بر module Worker و bundling با Vite.
 - [x] افزودن build مرحله WASM به PWA CI قبل از type-check، تست و bundling.
-- [ ] افزودن browser integration tests واقعی برای Worker، wasm-bindgen و CryptoKey structured cloning.
+- [x] افزودن browser integration test با Chromium برای اجرای WASM Argon2id در module Worker، انتقال CryptoKey غیرقابل‌استخراج، round-trip رمزنگاری AES-GCM و رد کلید مشتق‌شده از salt متفاوت؛ اجرای آن در PWA CI.
 - [ ] تست parity native/WASM در CI با همان known-answer.
 - [ ] benchmark زمان و حافظه روی دستگاه‌های موبایل و مرورگرهای هدف.
 - [ ] پیاده‌سازی DEK generation/wrapping و envelope versioned با AAD.
