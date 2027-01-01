@@ -163,7 +163,7 @@ impl From<SubsidiaryReconciliationReport> for PartyAttributionReportDto {
 }
 
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct JournalPostingResultDto {
     pub journal_id: String,
     pub document_number: String,
