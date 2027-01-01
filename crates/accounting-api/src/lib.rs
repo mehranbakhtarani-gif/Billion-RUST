@@ -211,6 +211,29 @@ mod tests {
   async fn resolve_active_membership(&self,_:&str,_:&str,_:&str)->Result<Option<AuthenticatedContext>,RepositoryError> { Ok(None) }
   async fn has_permission(&self,_:&AuthenticatedContext,_:&str)->Result<bool,RepositoryError> { Ok(false) }
  }
+ struct AcceptingAuthenticator;
+ #[async_trait]
+ impl IdentityAuthenticator for AcceptingAuthenticator {
+  async fn authenticate_bearer(&self,token:&str)->Result<VerifiedIdentity,AuthenticationError> {
+   if token=="test-token" { VerifiedIdentity::new("https://issuer.test","subject-1") }
+   else { Err(AuthenticationError::InvalidCredential) }
+  }
+ }
+ struct GrantingTenantIdentity;
+ #[async_trait]
+ impl TenantIdentityRepository for GrantingTenantIdentity {
+  async fn resolve_active_membership(&self,issuer:&str,subject:&str,tenant:&str)->Result<Option<AuthenticatedContext>,RepositoryError> {
+   if issuer=="https://issuer.test" && subject=="subject-1" {
+    Ok(Some(AuthenticatedContext::new(tenant,"actor-1").unwrap()))
+   } else { Ok(None) }
+  }
+  async fn has_permission(&self,_:&AuthenticatedContext,_:&str)->Result<bool,RepositoryError> { Ok(true) }
+ }
+ fn authorized_test_router()->Router {
+  router(Arc::new(ApiState::new(
+   AccountingQueries::new(EmptyRepository),Arc::new(AcceptingAuthenticator),Arc::new(GrantingTenantIdentity)
+  )))
+ }
  fn test_router()->Router {
   router(Arc::new(ApiState::new(AccountingQueries::new(EmptyRepository),Arc::new(RejectingAuthenticator),Arc::new(EmptyTenantIdentity))))
  }
@@ -227,6 +250,19 @@ mod tests {
   assert_eq!(response.status(),StatusCode::UNAUTHORIZED);
   assert_eq!(response.headers().get(header::WWW_AUTHENTICATE).unwrap(),"Bearer");
  }
+ #[tokio::test]
+ async fn authorized_trial_balance_returns_exact_decimal_string_amounts() {
+  let response=authorized_test_router().oneshot(Request::builder()
+   .uri("/v1/tenants/00000000-0000-0000-0000-000000000001/reports/trial-balance?date_from=1404%2F01%2F01&date_to=1404%2F12%2F29&currency=IRR")
+   .header(header::AUTHORIZATION,"Bearer test-token")
+   .body(Body::empty()).unwrap()).await.unwrap();
+  assert_eq!(response.status(),StatusCode::OK);
+  let body=axum::body::to_bytes(response.into_body(),usize::MAX).await.unwrap();
+  let json:serde_json::Value=serde_json::from_slice(&body).unwrap();
+  assert_eq!(json["total_turnover_debit"]["minor_units"],"0");
+  assert_eq!(json["currency"],"IRR");
+ }
+
  #[test]
  fn api_money_serializes_i128_as_decimal_string() {
   let value=ApiMoney{minor_units:i128::MAX.to_string(),currency:"IRR".into(),scale:0};
