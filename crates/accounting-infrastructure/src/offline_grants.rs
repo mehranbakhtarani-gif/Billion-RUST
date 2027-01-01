@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use sqlx::{postgres::PgPool, Row};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use accounting_application::{
