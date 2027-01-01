@@ -75,11 +75,11 @@ impl OidcBearerVerifier {
     pub async fn discover(config: OidcVerifierConfig) -> Result<Self, OidcVerifierBuildError> {
         let issuer = config.issuer.trim().to_owned();
         let audience = config.audience.trim().to_owned();
-        if audience.is_empty() || validate_https_url(&issuer).is_err() {
+        if audience.is_empty() || validate_https_url(&issuer).is_none() {
             return Err(OidcVerifierBuildError::InvalidConfiguration);
         }
         let discovery_url = validate_https_url(&config.discovery_url)
-            .map_err(|_| OidcVerifierBuildError::InvalidConfiguration)?;
+            .ok_or(OidcVerifierBuildError::InvalidConfiguration)?;
         let client = Client::builder()
             .redirect(Policy::none())
             .timeout(Duration::from_secs(5))
@@ -102,7 +102,7 @@ impl OidcBearerVerifier {
             return Err(OidcVerifierBuildError::InvalidConfiguration);
         }
         let jwks_url = validate_https_url(&metadata.jwks_uri)
-            .map_err(|_| OidcVerifierBuildError::InvalidConfiguration)?;
+            .ok_or(OidcVerifierBuildError::InvalidConfiguration)?;
         Ok(Self {
             inner: Arc::new(OidcVerifierInner {
                 issuer,
@@ -142,7 +142,7 @@ impl OidcBearerVerifier {
         }
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|_| AuthenticationError::VerifierUnavailable)?;
-        if !value.get("keys").and_then(Value::as_array).is_some() {
+        if value.get("keys").and_then(Value::as_array).is_none() {
             return Err(AuthenticationError::VerifierUnavailable);
         }
         *self.inner.jwks.write().await = Some(CachedJwks { value: value.clone(), fetched_at: Instant::now() });
@@ -160,8 +160,9 @@ impl BearerIdentityVerifier for OidcBearerVerifier {
         if !algorithm_is_allowed(header.alg) {
             return Err(AuthenticationError::InvalidCredential);
         }
-        let kid = header.kid.as_deref().filter(|value| !value.is_empty())
-            .ok_or(AuthenticationError::InvalidCredential)?;
+        if header.kid.as_deref().filter(|value| !value.is_empty()).is_none() {
+            return Err(AuthenticationError::InvalidCredential);
+        }
         let jwks = self.load_jwks(false).await?;
         match verify_with_jwks(token, &jwks, &self.inner.issuer, &self.inner.audience) {
             Ok(identity) => Ok(identity),
@@ -169,7 +170,6 @@ impl BearerIdentityVerifier for OidcBearerVerifier {
                 // A single forced refresh supports signing-key rotation. Never
                 // accept a token based on stale or token-supplied key material.
                 let refreshed = self.load_jwks(true).await?;
-                let _ = kid;
                 verify_with_jwks(token, &refreshed, &self.inner.issuer, &self.inner.audience)
                     .map_err(|_| AuthenticationError::InvalidCredential)
             }
@@ -178,14 +178,15 @@ impl BearerIdentityVerifier for OidcBearerVerifier {
     }
 }
 
-fn validate_https_url(value: &str) -> Result<Url, ()> {
-    let parsed = Url::parse(value).map_err(|_| ())?;
+fn validate_https_url(value: &str) -> Option<Url> {
+    let parsed = Url::parse(value).ok()?;
     if parsed.scheme() != "https" || parsed.host_str().is_none()
         || !parsed.username().is_empty() || parsed.password().is_some()
+        || parsed.query().is_some() || parsed.fragment().is_some()
     {
-        return Err(());
+        return None;
     }
-    Ok(parsed)
+    Some(parsed)
 }
 
 fn algorithm_is_allowed(algorithm: Algorithm) -> bool {
@@ -230,10 +231,8 @@ fn verify_with_jwks(
     if !algorithm_is_allowed(header.alg) {
         return Err(TokenValidationError::Invalid);
     }
-    if let Some(typ) = header.typ.as_deref() {
-        if typ != "JWT" && typ != "at+jwt" {
-            return Err(TokenValidationError::Invalid);
-        }
+    if matches!(header.typ.as_deref(), Some(typ) if typ != "JWT" && typ != "at+jwt") {
+        return Err(TokenValidationError::Invalid);
     }
     let kid = header.kid.as_deref().filter(|value| !value.is_empty())
         .ok_or(TokenValidationError::Invalid)?;
