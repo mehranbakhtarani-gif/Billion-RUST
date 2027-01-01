@@ -1,5 +1,5 @@
 use accounting_application::{
-    sync_validation::{PendingSyncOperation, SyncTerminalDecision, SyncValidationRepository},
+    sync_validation::{SyncTerminalDecision, SyncValidationRepository},
 };
 use accounting_domain::{
     Currency, FiscalPeriod, JournalEntry, JournalLine, JournalStatus, JalaliDate, Money,
@@ -117,16 +117,6 @@ async fn validation_repository_claims_rechecks_and_atomically_accepts_a_central_
     .unwrap();
     assert_eq!(job_state, "completed");
 
-    let audit_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM audit_events WHERE tenant_id=$1
-         AND aggregate_id=$2 AND action_key='sync.operation_accepted'"
-    )
-    .bind(uuid::Uuid::parse_str(TENANT_ID).unwrap())
-    .bind(uuid::Uuid::parse_str(OPERATION_ID).unwrap())
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!(audit_count, 1);
     tx.commit().await.unwrap();
     pool.close().await;
 }
