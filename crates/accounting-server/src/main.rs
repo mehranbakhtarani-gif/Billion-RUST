@@ -1,9 +1,12 @@
 use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 
-use accounting_api::{router, sync_router, ApiState, SyncApiState};
+use accounting_api::{offline_grant_router, router, sync_router, ApiState, OfflineGrantApiState, SyncApiState};
 use accounting_application::ports::{BearerIdentityVerifier, TenantIdentityRepository};
-use accounting_application::AccountingQueries;
-use accounting_infrastructure::{OidcBearerVerifier, OidcVerifierConfig, PgAccountingStore};
+use accounting_application::{AccountingQueries, OfflineGrantCommands};
+use accounting_infrastructure::{
+    Ed25519OfflineGrantIssuer, Ed25519OfflineGrantSignerAdapter, OidcBearerVerifier,
+    OidcVerifierConfig, PgAccountingStore, PgOfflineGrantRepository,
+};
 use axum::{
     extract::State,
     http::StatusCode,
@@ -29,6 +32,49 @@ struct ServerConfig {
     database_url: String,
     max_connections: u32,
     oidc: OidcVerifierConfig,
+    offline_grant: Option<OfflineGrantConfig>,
+}
+
+struct OfflineGrantConfig {
+    key_id: String,
+    signing_key: [u8; 32],
+    max_lifetime_seconds: u64,
+}
+
+impl OfflineGrantConfig {
+    fn from_env() -> Result<Option<Self>, ServerError> {
+        let key_id = env::var("OFFLINE_GRANT_SIGNING_KEY_ID").ok();
+        let key_hex = env::var("OFFLINE_GRANT_SIGNING_KEY_HEX").ok();
+        let max_lifetime = env::var("OFFLINE_GRANT_MAX_LIFETIME_SECONDS").ok();
+        match (key_id, key_hex) {
+            (None, None) if max_lifetime.is_none() => Ok(None),
+            (Some(key_id), Some(key_hex)) => {
+                let key_id = non_empty(&key_id)?;
+                let signing_key = parse_hex_key(&key_hex)?;
+                let max_lifetime_seconds = max_lifetime
+                    .as_deref().unwrap_or("604800")
+                    .parse::<u64>().map_err(|_| ServerError::Configuration)?;
+                if max_lifetime_seconds == 0 || max_lifetime_seconds > 30 * 24 * 60 * 60 {
+                    return Err(ServerError::Configuration);
+                }
+                Ok(Some(Self { key_id, signing_key, max_lifetime_seconds }))
+            }
+            _ => Err(ServerError::Configuration),
+        }
+    }
+}
+
+fn parse_hex_key(value: &str) -> Result<[u8; 32], ServerError> {
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(ServerError::Configuration);
+    }
+    let mut key = [0u8; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let high = (pair[0] as char).to_digit(16).ok_or(ServerError::Configuration)?;
+        let low = (pair[1] as char).to_digit(16).ok_or(ServerError::Configuration)?;
+        key[index] = ((high << 4) | low) as u8;
+    }
+    Ok(key)
 }
 
 impl ServerConfig {
@@ -39,7 +85,9 @@ impl ServerConfig {
         let issuer = env::var("OIDC_ISSUER").map_err(|_| ServerError::Configuration)?;
         let audience = env::var("OIDC_AUDIENCE").map_err(|_| ServerError::Configuration)?;
         let discovery_url = env::var("OIDC_DISCOVERY_URL").map_err(|_| ServerError::Configuration)?;
-        Self::from_values(&bind_addr, &database_url, &max_connections, &issuer, &audience, &discovery_url)
+        let mut config = Self::from_values(&bind_addr, &database_url, &max_connections, &issuer, &audience, &discovery_url)?;
+        config.offline_grant = OfflineGrantConfig::from_env()?;
+        Ok(config)
     }
 
     fn from_values(
@@ -67,6 +115,7 @@ impl ServerConfig {
             database_url,
             max_connections,
             oidc: OidcVerifierConfig::new(issuer, audience, discovery_url),
+            offline_grant: None,
         })
     }
 }
@@ -122,12 +171,29 @@ async fn run() -> Result<(), ServerError> {
         tenant_identity.clone(),
     ));
     let sync_state = Arc::new(SyncApiState::new(
-        authenticator,
-        tenant_identity,
+        authenticator.clone(),
+        tenant_identity.clone(),
         Arc::new(store.clone()),
         Arc::new(store.clone()),
     ));
-    let app = router(api_state).merge(sync_router(sync_state)).merge(readiness_router(pool));
+    let mut app = router(api_state).merge(sync_router(sync_state)).merge(readiness_router(pool.clone()));
+    if let Some(grant_config) = config.offline_grant {
+        let issuer = Ed25519OfflineGrantIssuer::new(
+            grant_config.key_id,
+            ed25519_dalek::SigningKey::from_bytes(&grant_config.signing_key),
+            grant_config.max_lifetime_seconds,
+        ).map_err(|_| ServerError::Configuration)?;
+        let grant_commands = OfflineGrantCommands::new(
+            PgOfflineGrantRepository::new(pool),
+            Ed25519OfflineGrantSignerAdapter::new(issuer),
+        );
+        let grant_state = Arc::new(OfflineGrantApiState::new(
+            authenticator,
+            tenant_identity,
+            Arc::new(grant_commands),
+        ));
+        app = app.merge(offline_grant_router(grant_state));
+    }
 
     let listener = TcpListener::bind(config.bind_addr)
         .await
