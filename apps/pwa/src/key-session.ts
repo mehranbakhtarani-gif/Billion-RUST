@@ -42,6 +42,7 @@ export class WorkspaceKeySession {
     kdf: KdfKeyDeriver,
     cryptoProvider: Crypto = globalThis.crypto
   ): Promise<void> {
+    this.invalidateActiveOperations();
     const operation = ++this.generation;
     this.activeKey = undefined;
     this.currentState = "unlocking";
