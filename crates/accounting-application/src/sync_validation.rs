@@ -205,11 +205,16 @@ where
         if snapshot.id != operation.aggregate_id || snapshot.status != "draft" {
             return Err(ValidationAttemptError::Rejected("journal_identity_or_state_mismatch".into()));
         }
+        if snapshot.lines.is_empty() || snapshot.lines.len() > 10_000
+            || snapshot.document_number.trim().is_empty() || snapshot.document_number.len() > 120
+            || snapshot.description.len() > 8_000 {
+            return Err(ValidationAttemptError::Rejected("journal_payload_limits_exceeded".into()));
+        }
         let journal = snapshot.into_domain()
             .map_err(|code| ValidationAttemptError::Rejected(code.into()))?;
         let authoritative = self.repository.load_authoritative_context(operation, journal.date.year).await
             .map_err(|error| {
-                if error.code == "forbidden" || error.code == "device_revoked" {
+                if error.code == "forbidden" || error.code == "device_revoked" || error.code == "invalid_identifier" {
                     ValidationAttemptError::Rejected("sync_authorization_revoked".into())
                 } else {
                     ValidationAttemptError::Retryable
