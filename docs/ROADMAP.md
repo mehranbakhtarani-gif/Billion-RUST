@@ -470,3 +470,12 @@
 - GitHub Actions validation for this slice is pending; no completion claim until Rust and PWA checks pass.
 - Remaining: replace direct `activate` use with the eventual application lifecycle where appropriate; integrate tab coordinator into real app lifecycle; browser integration/security review.
 - No UI contract changed; `ui-spec/PRESENTATION.md` remains unchanged.
+
+
+## 26. ابطال leaseهای فعال هنگام شروع unlock جدید — prototype
+- [x] شروع فرایند unlock، تمام leaseهای عملیات کلید قبلی را فوراً با AbortSignal باطل می‌کند؛ دیگر لازم نیست تا پایان KDF منتظر بمانند.
+- [x] generation نشست پیش از شروع عملیات مشتق‌سازی افزایش می‌یابد؛ نتیجهٔ عملیات قبلی حتی اگر دیرتر تکمیل شود پذیرفته نمی‌شود.
+- [x] افزودن تست رگرسیون برای abort فوری lease، رد نتیجهٔ دیررس و فعال‌شدن نشست فقط پس از تکمیل unlock جدید.
+- [ ] تست raceهای ترکیبی lock/unlock/reactivate در مرورگر واقعی و اتصال به lifecycle برنامه.
+- [ ] تکمیل بررسی امنیتی؛ abort همکارانه جایگزین لغو اجباری WebCrypto یا تضمین zeroization نیست.
+- UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
