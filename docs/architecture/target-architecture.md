@@ -29,7 +29,7 @@ Domain
 | Crate / directory | Responsibility | Current status |
 |---|---|---|
 | `crates/accounting-domain` | Accounting entities, value objects, invariants, validation and pure calculations | Started |
-| `crates/accounting-application` | Use cases, commands, queries, ports and presentation-neutral DTOs | Not started |
+| `crates/accounting-application` | Read-only trial-balance query, repository port and presentation-neutral DTOs | Initial slice implemented; expanding |
 | `crates/accounting-infrastructure` | Database repositories, migrations, file storage and external adapters | Not started |
 | `crates/accounting-api` | Transport/API adapter, request validation and serialization | Not started |
 | `apps/accounting-ui` | Replaceable UI implementation consuming application/API contracts | Not started |
