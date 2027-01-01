@@ -25,12 +25,14 @@ export class WorkspaceKeyTabCoordinator {
   private readonly handleMessage = (event: MessageEvent): void => {
     if (!this.disposed && isLockMessage(event.data)) {
       this.session.lock();
+      this.onRemoteLock();
     }
   };
 
   constructor(
     private readonly session: WorkspaceKeySession,
-    private readonly channel: WorkspaceLockChannel
+    private readonly channel: WorkspaceLockChannel,
+    private readonly onRemoteLock: () => void = () => {}
   ) {
     this.channel.onmessage = this.handleMessage;
   }
@@ -55,7 +57,8 @@ export function createWorkspaceKeyTabCoordinator(
   session: WorkspaceKeySession,
   opaqueScopeId: string,
   channelFactory: (name: string) => WorkspaceLockChannel =
-    (name) => new BroadcastChannel(name)
+    (name) => new BroadcastChannel(name),
+  onRemoteLock: () => void = () => {}
 ): WorkspaceKeyTabCoordinator {
   if (typeof opaqueScopeId !== "string" ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(opaqueScopeId)) {
@@ -63,6 +66,7 @@ export function createWorkspaceKeyTabCoordinator(
   }
   return new WorkspaceKeyTabCoordinator(
     session,
-    channelFactory(`billion-rust:workspace-key:v1:${opaqueScopeId}`)
+    channelFactory(`billion-rust:workspace-key:v1:${opaqueScopeId}`),
+    onRemoteLock
   );
 }
