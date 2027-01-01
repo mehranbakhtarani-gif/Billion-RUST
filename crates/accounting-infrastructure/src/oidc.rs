@@ -404,8 +404,8 @@ IAjtN0AWsePJwGo26X+H/CvJJW+5KKm/JG0v3PYZXW/9VO69hF9zOCrP6WrP8hfQ
 
     #[test]
     fn only_https_discovery_and_jwks_urls_are_accepted() {
-        assert!(validate_https_url("http://issuer.example/.well-known/openid-configuration").is_err());
-        assert!(validate_https_url("https://issuer.example/.well-known/openid-configuration").is_ok());
-        assert!(validate_https_url("https://user:pass@issuer.example/keys").is_err());
+        assert!(validate_https_url("http://issuer.example/.well-known/openid-configuration").is_none());
+        assert!(validate_https_url("https://issuer.example/.well-known/openid-configuration").is_some());
+        assert!(validate_https_url("https://user:pass@issuer.example/keys").is_none());
     }
 }
