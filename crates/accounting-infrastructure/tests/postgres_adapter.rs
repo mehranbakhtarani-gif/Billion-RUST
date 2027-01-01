@@ -27,6 +27,20 @@ async fn postgres_adapter_reads_posts_and_rolls_back_invalid_journals() {
     let store = PgAccountingStore::new(pool.clone());
     let context = AuthenticatedContext::new(TENANT_ID, ACTOR_ID).unwrap();
 
+    // PostgreSQL NUMERIC(39,0) must round-trip both signed i128 boundaries
+    // without float conversion or loss of decimal precision.
+    for value in [i128::MIN, -1, 0, 1, i128::MAX] {
+        let text = value.to_string();
+        let round_trip: String = sqlx::query_scalar(
+            "SELECT CAST($1::text AS NUMERIC(39, 0))::text",
+        )
+        .bind(&text)
+        .fetch_one(&pool)
+        .await
+        .expect("NUMERIC(39,0) accepts the i128 boundary value");
+        assert_eq!(round_trip, text);
+    }
+
     let chart = store.load_chart_of_accounts(&context).await.unwrap();
     assert!(chart.get("1").is_some());
     assert!(chart.get("4").is_some());
