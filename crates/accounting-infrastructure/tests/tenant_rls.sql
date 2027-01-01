@@ -268,6 +268,53 @@ INSERT INTO sync_validation_jobs (tenant_id, operation_id)
 VALUES ('00000000-0000-0000-0000-0000000000a1',
         '00000000-0000-0000-0000-0000000000c3');
 
+-- A dependent operation must become claimable when its prerequisite reaches
+-- a terminal rejected decision, so the worker can reject the dependent too.
+INSERT INTO sync_operations
+    (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
+     aggregate_revision, device_sequence, schema_version, created_at_device,
+     payload_hash, encrypted_payload, device_signature, dependencies)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c5',
+     '00000000-0000-0000-0000-0000000000d9',
+     '00000000-0000-0000-0000-0000000000d4',
+     'journal', '00000000-0000-0000-0000-0000000000c7',
+     1, 3, 1, now(),
+     decode(repeat('11', 32), 'hex'), decode('0200', 'hex'),
+     decode(repeat('33', 64), 'hex'), '[]'::jsonb);
+INSERT INTO sync_operation_decisions
+    (decision_id, tenant_id, operation_id, disposition, response_code, response_body, accepted_sequence)
+VALUES
+    ('00000000-0000-0000-0000-0000000000ca',
+     '00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c5',
+     'rejected', 'prerequisite_rejected', '{}'::jsonb, NULL);
+
+INSERT INTO sync_operations
+    (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
+     aggregate_revision, device_sequence, schema_version, created_at_device,
+     payload_hash, encrypted_payload, device_signature, dependencies)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c6',
+     '00000000-0000-0000-0000-0000000000d9',
+     '00000000-0000-0000-0000-0000000000d4',
+     'journal', '00000000-0000-0000-0000-0000000000c8',
+     1, 4, 1, now(),
+     decode(repeat('22', 32), 'hex'), decode('0200', 'hex'),
+     decode(repeat('44', 64), 'hex'),
+     '["00000000-0000-0000-0000-0000000000c5"]'::jsonb);
+INSERT INTO sync_operation_results
+    (tenant_id, operation_id, disposition, response_code, response_body)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c6',
+     'pending_validation', 'awaiting_domain_validation', '{}'::jsonb);
+INSERT INTO sync_validation_jobs (tenant_id, operation_id)
+VALUES ('00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000c6');
+
 INSERT INTO journal_entries
     (tenant_id, id, fiscal_year, document_number, jalali_date, status,
      currency, amount_scale, created_by)
