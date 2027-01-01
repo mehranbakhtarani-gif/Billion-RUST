@@ -6,7 +6,7 @@ use accounting_application::{
     context::AuthenticatedContext,
     ports::{
         AccountingReadRepository, AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer,
-        JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError, IdempotencyClaim, IdempotencyError,
+        JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError, IdempotencyClaim, IdempotencyError, TenantIdentityRepository,
     },
 };
 use accounting_domain::{
@@ -222,6 +222,78 @@ async fn has_posting_permission(
     .fetch_one(&mut **tx)
     .await?;
     Ok(allowed)
+}
+
+#[async_trait]
+impl TenantIdentityRepository for PgAccountingStore {
+    async fn resolve_active_membership(
+        &self,
+        identity_issuer: &str,
+        identity_subject: &str,
+        tenant_id: &str,
+    ) -> Result<Option<AuthenticatedContext>, RepositoryError> {
+        if identity_issuer.trim().is_empty() || identity_subject.trim().is_empty() {
+            return Err(repository_error("invalid_identity", "verified identity issuer and subject are required"));
+        }
+        let tenant = parse_uuid(tenant_id, "tenant_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, tenant_id).await?;
+        let row = database(sqlx::query(
+            "SELECT u.id::text AS actor_id
+             FROM app_users u
+             JOIN tenant_memberships m ON m.user_id = u.id
+             JOIN tenants t ON t.id = m.tenant_id
+             WHERE u.identity_issuer = $1
+               AND u.identity_subject = $2
+               AND m.tenant_id = $3
+               AND m.status = 'active'
+               AND t.status = 'active'"
+        )
+        .bind(identity_issuer)
+        .bind(identity_subject)
+        .bind(tenant)
+        .fetch_optional(&mut *tx)
+        .await)?;
+        database(tx.commit().await)?;
+        let Some(row) = row else { return Ok(None); };
+        let actor_id: String = database(row.try_get("actor_id"))?;
+        let context = AuthenticatedContext::new(tenant.to_string(), actor_id)
+            .map_err(|error| repository_error("invalid_authenticated_context", error))?;
+        Ok(Some(context))
+    }
+
+    async fn has_permission(
+        &self,
+        context: &AuthenticatedContext,
+        permission_key: &str,
+    ) -> Result<bool, RepositoryError> {
+        if permission_key.trim().is_empty() {
+            return Err(repository_error("invalid_permission", "permission key is required"));
+        }
+        let tenant = parse_uuid(context.tenant_id(), "tenant_id")?;
+        let actor = parse_uuid(context.actor_id(), "actor_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, context.tenant_id()).await?;
+        let allowed: bool = database(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1
+                FROM tenant_memberships m
+                JOIN tenants t ON t.id = m.tenant_id
+                JOIN tenant_role_permissions rp
+                  ON rp.tenant_id = m.tenant_id AND rp.role_id = m.role_id
+                WHERE m.tenant_id = $1
+                  AND m.user_id = $2
+                  AND m.status = 'active'
+                  AND t.status = 'active'
+                  AND rp.permission_key = $3
+            )"
+        )
+        .bind(tenant)
+        .bind(actor)
+        .bind(permission_key)
+        .fetch_one(&mut *tx)
+        .await)?;
+        database(tx.commit().await)?;
+        Ok(allowed)
+    }
 }
 
 #[async_trait]
