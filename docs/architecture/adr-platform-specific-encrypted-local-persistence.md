@@ -1,47 +1,52 @@
-# ADR: Platform-specific encrypted local persistence
+# ADR: PWA encrypted local persistence
 
-- Status: Proposed
+- Status: Accepted for the PWA client architecture; implementation and security validation remain pending.
 - Date: 2027-01-01
-- Scope: Billion-RUST local/offline persistence only
+- Scope: Billion-RUST installable Progressive Web App (PWA), browser storage, offline runtime and local data protection.
 
 ## Context
 
-The current Rust workspace contains a SQLx/SQLite local-store adapter, but it does not yet define a shipped desktop, mobile, or browser client. The source Hesab2 application has multiple persistence surfaces, including localStorage and IndexedDB, as well as separate synchronization storage. The migration must preserve offline workflows and must not assume that one physical database engine is available or optimal on every client.
+The product target confirmed by the user is a PWA. Desktop and mobile usage therefore means supported browsers running the same responsive, installable web application; separate native desktop/mobile binaries are not current targets. The client must remain usable for permitted workflows without network access and synchronize securely with the central authoritative server after connectivity returns.
 
-The current local-store adapter encrypts operation payloads before persistence and wraps a workspace data-encryption key (DEK) with Argon2id-derived key material and AES-256-GCM. It does not encrypt the SQLite database file as a whole. Metadata such as tenant/device identifiers, revisions, states, cursors, indexes and outbox envelope JSON therefore remains outside payload encryption.
+The current Rust workspace contains a SQLx/SQLite local-store adapter. That adapter is not the browser persistence implementation and must not be treated as directly usable by a PWA. The current adapter encrypts operation payloads and wraps a workspace data-encryption key (DEK), but it does not encrypt the SQLite database file as a whole. Browser persistence requires a distinct implementation.
 
 ## Decision
 
-1. Keep the application-facing local persistence contract storage-engine-neutral. Domain and Application layers must not depend on SQLite, IndexedDB, SQLCipher, browser APIs, or filesystem paths.
-2. Treat native desktop/mobile and browser as separate storage capability profiles:
-   - Native clients may use SQLite with full database encryption (SQLCipher or an equivalently reviewed encrypted SQLite build) when the product's platform and distribution/licensing decisions are confirmed.
-   - Browser clients must use browser-native durable storage (IndexedDB initially; evaluate OPFS only if required) and encrypt every persisted sensitive record and metadata envelope with WebCrypto AES-GCM. Keys must be non-extractable where supported and derived/unwrapped through a reviewed browser-compatible key lifecycle. Do not claim browser storage is equivalent to SQLCipher file encryption.
-3. Do not silently fall back from encrypted storage to plaintext storage. If the required cryptographic provider or key is unavailable, fail closed for protected operations and expose a recoverable, explicit error.
-4. Keep payload-level authenticated encryption as defense in depth, but define coverage for all sensitive metadata, indexes, outbox/inbox entries, cursors, snapshots, and backup manifests. Indexing must use keyed tokens or other leakage-reviewed mechanisms where plaintext lookup would disclose sensitive values.
-5. Backups must be produced through a database-consistent snapshot/export API, encrypted independently with authenticated encryption, versioned, integrity-checked, and restorable only after validation. Copying a live SQLite main file without coordinating WAL is prohibited.
-6. Preserve local-first transaction semantics: a locally committed accounting operation and its durable outbox record must be committed atomically. Server acceptance/posting remains a separate authoritative workflow.
+1. **PWA is the target client.** Design and validate the client for supported desktop and mobile browsers with PWA installation, service-worker-controlled application-shell caching and offline launch. Do not add native-only storage requirements as product blockers unless the target changes.
+2. **Use IndexedDB as the primary durable browser store.** Keep the Application-facing local persistence contract independent of IndexedDB and browser APIs. Evaluate OPFS only if measured performance, transaction or capacity requirements justify it; it is not the initial default.
+3. **Use WebCrypto for browser cryptography.** Use authenticated encryption (AES-GCM) for every persisted sensitive record and metadata envelope, not only operation payloads. Define explicit AAD binding tenant, device, record/operation identity, schema version and purpose. Use cryptographically secure random nonces with strict non-reuse guarantees.
+4. **Treat metadata and indexes as sensitive.** Encrypt tenant/device identifiers, aggregate IDs, revisions, operation states, timestamps where sensitive, cursors, snapshots, inbox/outbox entries and backup manifests. Where lookup is required, use reviewed keyed indexes/tokens or accept a documented leakage profile; do not silently index plaintext sensitive values.
+5. **Define browser key lifecycle before production use.** Specify first-use key generation, unlock, wrapping, persistence, recovery, rotation, logout/lock, multi-tab coordination and device replacement. Non-extractable CryptoKey storage may be used where supported, but it is not by itself protection against same-origin script compromise or XSS. Never persist bearer or refresh tokens in the offline database.
+6. **No plaintext fallback.** If IndexedDB, WebCrypto, required key material or integrity validation is unavailable, protected operations must fail closed with an explicit recoverable error. Do not fall back to localStorage or unencrypted IndexedDB.
+7. **Handle browser durability honestly.** Request persistent storage where supported and handle quota exhaustion, eviction, private-browsing restrictions, browser data clearing and interrupted writes. Browser storage persistence is not an absolute guarantee; communicate backup/recovery requirements and test supported browser versions.
+8. **Preserve atomic local-first semantics.** A locally committed accounting operation and its durable encrypted outbox entry must be committed atomically in one IndexedDB transaction. Local commit is not central acceptance or posting. Server acceptance/posting remains authoritative.
+9. **PWA offline delivery.** Cache only versioned application shell assets and explicitly approved static resources in the service worker. Do not cache authenticated API responses or sensitive accounting data in the Cache API as an unencrypted substitute for the encrypted IndexedDB store. Define safe update/activation behavior so an application update cannot strand or reinterpret pending operations.
+10. **Encrypted backup and restore.** Export a consistent, versioned snapshot, encrypt it independently with authenticated encryption, authenticate its manifest, and validate it fully before restore. Restore must be atomic or use a staging-and-swap strategy with rollback; never overwrite existing local data before validation succeeds.
 
 ## Consequences
 
-- The current SQLite adapter remains a native-platform candidate, not a universal client storage implementation.
-- A storage port and platform adapters are required before wiring a real UI/client.
-- SQLCipher integration may require replacing or isolating the current SQLx SQLite driver; SQLx's current SQLite feature configuration does not itself prove SQLCipher support.
-- SQLCipher distribution/licensing, platform packaging, key storage, recovery, and upgrade compatibility must be reviewed before selecting a concrete native build.
-- Browser persistence needs its own threat model, quota/eviction handling, transaction model, key persistence/recovery and migration tests.
-- No plaintext fallback is permitted for production data.
-- This ADR does not declare encryption, backup, restore, or cross-platform offline parity implemented.
+- IndexedDB + WebCrypto is the PWA persistence direction; it is an architectural decision, not an implemented feature.
+- The existing SQLite local-store crate remains a reference/possible future adapter and must not be wired directly into browser runtime.
+- Application and Domain remain free of browser APIs; browser-specific code belongs behind Infrastructure/platform ports.
+- The frontend must bundle all critical runtime assets locally; CDN-only fonts, scripts or icons would break reliable offline launch.
+- The PWA needs explicit service-worker versioning, update coordination, storage quota/eviction handling and multi-tab locking.
+- Browser storage is exposed to same-origin script execution risks. CSP, dependency hygiene, XSS prevention, origin isolation and secure session design are part of the storage threat model.
+- This ADR does not declare full encryption, key recovery, backup/restore, offline parity or production PWA support implemented.
 
 ## Alternatives considered
 
-- One SQLite implementation for all clients: rejected because browser persistence and native filesystem access have different platform constraints.
-- Payload-only encryption: rejected as the final security boundary because sensitive metadata and indexes remain visible.
-- Plain SQLite protected only by OS disk encryption: rejected as the sole application-level control because it does not provide consistent portable database-level protection or controlled backup encryption.
-- Immediate adoption of SQLCipher everywhere: deferred because there is no confirmed client matrix, and browser support, SQLx integration, packaging and licensing have not been resolved.
+- **SQLCipher/SQLite as the PWA default:** rejected because a browser PWA does not have the same filesystem and native SQLite integration model as desktop/mobile binaries.
+- **localStorage:** rejected for accounting persistence because it lacks the transactional and structured storage model required for durable atomic outbox writes.
+- **Cache API for accounting records:** rejected as the primary data store; it is intended for cacheable resources, not transactional encrypted accounting state.
+- **Payload-only encryption:** rejected because sensitive identifiers, revisions, state, indexes and sync metadata would remain exposed.
+- **Plaintext fallback:** rejected because it would silently violate the product's data-protection boundary.
 
-## Required validation before implementation is considered complete
+## Required validation before production readiness
 
-- Confirm target clients and supported OS/browser versions.
-- Select and review native encrypted SQLite implementation and its license/distribution obligations.
-- Specify browser key lifecycle, durable storage, quota and recovery behavior.
-- Define encrypted backup format, versioning, key recovery and atomic restore procedure.
-- Test crash consistency, tampering, wrong-key behavior, migration, restore and offline operation without network access.
+- Define the supported browser/version matrix and PWA installation/offline behavior.
+- Specify and review key lifecycle, recovery, device replacement and same-origin compromise threat model.
+- Implement encrypted IndexedDB records, metadata and leakage-reviewed indexes.
+- Test nonce uniqueness, wrong-key, tampering, interrupted transactions, quota exhaustion, eviction and multi-tab concurrency.
+- Test service-worker cold start and offline launch after installation, safe application updates and pending-outbox compatibility.
+- Define and test encrypted backup, validation, restore and rollback.
+- Verify full offline workflows without network access and subsequent idempotent synchronization with the central server.
