@@ -1,0 +1,11 @@
+//! Pure accounting domain primitives; no database, network, clock, or UI dependencies.
+pub mod account;
+pub mod date;
+pub mod journal;
+pub mod money;
+pub mod validation;
+pub use account::{Account, AccountGroup, AccountLevel, AccountNormalSide, ChartOfAccounts};
+pub use date::{FiscalPeriod, JalaliDate};
+pub use journal::{JournalEntry, JournalLine, JournalStatus};
+pub use money::{Currency, Money, MoneyError};
+pub use validation::{validate_for_posting, PostingPolicy, ValidationError};
