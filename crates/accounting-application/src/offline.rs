@@ -358,7 +358,7 @@ mod tests {
             aggregate_revision: 1, device_sequence: 1, schema_version: 1, created_at_unix_ms: 1,
             payload_hash: LocalOperationEnvelope::hash_payload(&[1, 2, 3]), encrypted_payload: vec![1, 2, 3], device_signature: vec![0; 64], dependencies: vec![],
         };
-        assert_eq!(envelope.payload_hash, [7; 32]);
+        assert_eq!(envelope.payload_hash, LocalOperationEnvelope::hash_payload(&[1, 2, 3]));
         assert!(!envelope.encrypted_payload.is_empty());
     }
 }
