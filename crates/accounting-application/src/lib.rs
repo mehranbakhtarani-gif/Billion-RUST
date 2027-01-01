@@ -13,7 +13,7 @@ pub use dto::{
     BalanceSheetDto, ProfitAndLossDto, CashFlowSummaryDto, FinancialStatementsReportDto,
     ControlAccountSideDto, PartyBalanceDto, ReconciliationSourceLineDto, PartyAttributionReportDto, JournalPostingResultDto,
 };
-pub use ports::{AccountingReadRepository, PartyDirectoryReadRepository, LedgerRecord, RepositoryError, AuthorizationError, JournalPostingAuthorizer, JournalPostingTransaction, AccountingUnitOfWork, IdempotencyClaim, IdempotencyError};
+pub use ports::{AccountingReadRepository, PartyDirectoryReadRepository, LedgerRecord, RepositoryError, AuthorizationError, JournalPostingAuthorizer, JournalPostingTransaction, AccountingUnitOfWork, IdempotencyClaim, IdempotencyError, TenantIdentityRepository};
 pub use queries::{AccountingQueries, ApplicationError, TrialBalanceRequest};
 pub use financial_queries::FinancialStatementsRequest;
 pub use party_queries::PartyAttributionRequest;
