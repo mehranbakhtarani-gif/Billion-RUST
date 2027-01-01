@@ -155,8 +155,13 @@ where
         device_id: &str,
         batch_size: usize,
     ) -> Result<SyncRunSummary, String> {
-        if device_id != authorization.device_id || context.tenant_id() != authorization.tenant_id {
+        if device_id != authorization.device_id || context.tenant_id() != authorization.tenant_id
+            || context.actor_id() != authorization.actor_id {
             return Err("sync_scope_mismatch".into());
+        }
+        if !authorization.permits("sync.push", "sync.push.v1")
+            || !authorization.permits("sync.pull", "sync.pull.v1") {
+            return Err("sync_not_permitted_by_grant".into());
         }
         if batch_size == 0 || batch_size > 500 { return Err("invalid_batch_size".into()); }
         let mut summary = SyncRunSummary { pushed: 0, accepted: 0, conflicts: 0, rejected: 0, retryable: 0, pulled_pages: 0 };
