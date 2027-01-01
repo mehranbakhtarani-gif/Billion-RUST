@@ -71,6 +71,46 @@ describe("encrypted IndexedDB local store", () => {
     })).rejects.toThrow("locked");
   });
 
+  it("keeps a local read bound to the session that started it", async () => {
+    const firstKey = await createAesGcmKey();
+    const secondKey = await createAesGcmKey();
+    const store = await IndexedDbLocalStore.open("test-" + crypto.randomUUID());
+    stores.push(store);
+    const context = {
+      tenantId: "tenant-a", deviceId: "device-a", schemaVersion: 1
+    };
+    const firstSession = new WorkspaceKeySession();
+    firstSession.activate(firstKey);
+    const committed = await store.commitRevisionAndOutboxWithSession(
+      firstSession, context,
+      encoder.encode("session-bound-read"),
+      encoder.encode("session-bound-outbox")
+    );
+    const recordContext = {
+      ...context, recordId: committed.revisionRecordId, purpose: "aggregate-revision"
+    };
+    const envelope = await store.read(recordContext.recordId);
+    expect(envelope).toBeDefined();
+
+    const originalRead = store.read.bind(store);
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const readStarted = new Promise<void>((resolve) => { started = resolve; });
+    store.read = async (recordId: string) => {
+      started();
+      await gate;
+      return originalRead(recordId);
+    };
+
+    const pending = store.readDecryptedWithSession(firstSession, recordContext);
+    await readStarted;
+    firstSession.activate(secondKey);
+    release();
+    await expect(pending).rejects.toThrow("invalidated");
+    expect(firstSession.state).toBe("unlocked");
+  });
+
   it("does not commit a revision/outbox pair when the workspace locks during encryption", async () => {
     const key = await createAesGcmKey();
     let release!: () => void;
