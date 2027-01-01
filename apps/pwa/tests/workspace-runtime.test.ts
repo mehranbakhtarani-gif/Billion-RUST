@@ -13,8 +13,10 @@ const passphrase = new TextEncoder().encode("runtime-composition-test-passphrase
 class FakeChannel implements WorkspaceLockChannel {
   onmessage: ((event: MessageEvent) => void) | null = null;
   closed = false;
-  postMessage(_message: unknown): void {
+  peer: FakeChannel | undefined;
+  postMessage(message: unknown): void {
     if (this.closed) throw new Error("channel closed");
+    this.peer?.onmessage?.({ data: structuredClone(message) } as MessageEvent);
   }
   close(): void { this.closed = true; }
 }
@@ -73,6 +75,52 @@ describe("workspace PWA runtime composition", () => {
     expect(kdf.isClosed()).toBe(true);
     expect(() => runtime.lock()).toThrow("disposed");
     await expect(runtime.unlockFromStore(passphrase, context)).rejects.toThrow("disposed");
+  });
+
+  it("remote tab lock supersedes an in-flight key enrollment", async () => {
+    const firstKdf = createTestKdf();
+    const secondKdf = createTestKdf();
+    const firstChannel = new FakeChannel();
+    const secondChannel = new FakeChannel();
+    firstChannel.peer = secondChannel;
+    secondChannel.peer = firstChannel;
+
+    const first = await createWorkspacePwaRuntime({
+      databaseName: "workspace-runtime-race-a-" + crypto.randomUUID(),
+      opaqueWorkspaceChannelId: "shared-opaque-workspace",
+      cryptoProvider: webcrypto,
+      createKdfWorkerClient: () => firstKdf.client,
+      createLockChannel: () => firstChannel
+    });
+    const second = await createWorkspacePwaRuntime({
+      databaseName: "workspace-runtime-race-b-" + crypto.randomUUID(),
+      opaqueWorkspaceChannelId: "shared-opaque-workspace",
+      cryptoProvider: webcrypto,
+      createKdfWorkerClient: () => secondKdf.client,
+      createLockChannel: () => secondChannel
+    });
+    runtimes.push(first, second);
+
+    const originalAdd = first.localStore.addKeyEnvelopeIfAbsent.bind(first.localStore);
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const addStarted = new Promise<void>((resolve) => { started = resolve; });
+    first.localStore.addKeyEnvelopeIfAbsent = async (id, envelope) => {
+      started();
+      await gate;
+      await originalAdd(id, envelope);
+    };
+
+    const pending = first.createAndActivate(passphrase, context);
+    await addStarted;
+    second.lock();
+    expect(first.state).toBe("locked");
+    release();
+
+    await expect(pending).rejects.toThrow("superseded");
+    expect(first.state).toBe("locked");
+    expect(await first.localStore.readKeyEnvelope(context.envelopeId)).toBeUndefined();
   });
 
   it("cleans up resources when channel construction fails", async () => {
