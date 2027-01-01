@@ -6,7 +6,7 @@ Billion-RUST is a clean implementation of a multi-user, multi-device company acc
 
 The central server owns the authoritative accounting ledger. Devices may capture and edit offline drafts, but only a successful server-side transaction can mark a journal Posted. The UI remains independently replaceable. Each capability is reviewed against legacy behavior, then implemented in the layer that owns its responsibility. Language and technology are selected based on correctness, operational constraints, maintainability and integration needs.
 
-See [Infrastructure and Persistence Decision](infrastructure-storage-options.md) for the selected direction and remaining operational decisions.
+See [Infrastructure and Persistence Decision](infrastructure-storage-options.md) for the selected direction and remaining operational decisions. The provider-neutral OIDC and tenant authorization proposal is documented in [Authentication and Tenant Authorization](authentication-and-tenant-authorization.md) and ADR-0006; no identity vendor has been selected.
 
 ## Dependency direction
 
@@ -55,7 +55,7 @@ The initial `post_draft` command requires an authorization port, begins an expli
 - Date-range inclusivity, Jalali calendar conversion, fiscal-period locks, draft visibility, opening snapshots and closing-voucher policies must be explicit.
 - No silent rounding, balancing repair, account-code heuristic, or display-name-based entity identity.
 - No generic offline merge may mutate a posted journal. Offline drafts sync through idempotent server commands with explicit conflict handling.
-- Tenant scope and permissions are enforced server-side from authenticated identity, never trusted from UI-supplied role or workspace fields.
+- Tenant scope and permissions are enforced server-side from authenticated identity, never trusted from UI-supplied role or workspace fields. Sensitive writes re-check membership and permission inside the same transaction as the accounting mutation.
 
 ## UI replaceability
 
