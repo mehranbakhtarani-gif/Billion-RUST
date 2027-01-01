@@ -523,30 +523,6 @@ impl AccountingUnitOfWork for PgAccountingStore {
     }
 }
 
-#[cfg(test)]
-mod numeric_boundary_tests {
-    use super::parse_i128_numeric;
-
-    #[test]
-    fn parses_signed_i128_boundaries_from_postgres_numeric_text() {
-        assert_eq!(
-            parse_i128_numeric("170141183460469231731687303715884105727", "amount").unwrap(),
-            i128::MAX
-        );
-        assert_eq!(
-            parse_i128_numeric("-170141183460469231731687303715884105728", "amount").unwrap(),
-            i128::MIN
-        );
-        assert_eq!(parse_i128_numeric("0", "amount").unwrap(), 0);
-    }
-
-    #[test]
-    fn rejects_postgres_numeric_values_outside_i128_range() {
-        assert!(parse_i128_numeric("170141183460469231731687303715884105728", "amount").is_err());
-        assert!(parse_i128_numeric("-170141183460469231731687303715884105729", "amount").is_err());
-    }
-}
-
 #[async_trait]
 impl SyncIngressRepository for PgAccountingStore {
     async fn receive_operation(
@@ -970,5 +946,29 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
             return Err(repository_error("device_not_found", "active enrolled device was not found"));
         }
         database(tx.commit().await)
+    }
+}
+
+#[cfg(test)]
+mod numeric_boundary_tests {
+    use super::parse_i128_numeric;
+
+    #[test]
+    fn parses_signed_i128_boundaries_from_postgres_numeric_text() {
+        assert_eq!(
+            parse_i128_numeric("170141183460469231731687303715884105727", "amount").unwrap(),
+            i128::MAX
+        );
+        assert_eq!(
+            parse_i128_numeric("-170141183460469231731687303715884105728", "amount").unwrap(),
+            i128::MIN
+        );
+        assert_eq!(parse_i128_numeric("0", "amount").unwrap(), 0);
+    }
+
+    #[test]
+    fn rejects_postgres_numeric_values_outside_i128_range() {
+        assert!(parse_i128_numeric("170141183460469231731687303715884105728", "amount").is_err());
+        assert!(parse_i128_numeric("-170141183460469231731687303715884105729", "amount").is_err());
     }
 }
