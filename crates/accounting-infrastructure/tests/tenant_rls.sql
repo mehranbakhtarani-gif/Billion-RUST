@@ -209,6 +209,12 @@ VALUES
      '00000000-0000-0000-0000-0000000000d4',
      'CI sync validator device', decode(repeat('55', 32), 'hex'));
 
+INSERT INTO tenant_data_keys
+    (tenant_id, key_id, kms_key_reference, wrapped_data_key, status)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     'ci-test-key', 'ci-fake-kms-key', decode(repeat('77', 48), 'hex'), 'active');
+
 INSERT INTO sync_operations
     (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
      aggregate_revision, device_sequence, schema_version, created_at_device,
