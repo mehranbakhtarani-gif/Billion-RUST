@@ -2,6 +2,8 @@
 //! All operations establish transaction-local tenant scope before touching tenant data.
 
 pub mod offline_grants;
+pub mod sync_worker;
+pub use sync_worker::{PgSyncValidationTenantScheduler, PgSyncValidationWorker, SyncValidationWorkerRun};
 pub use offline_grants::{Ed25519OfflineGrantSignerAdapter, PgOfflineGrantRepository};
 
 pub mod kms;
