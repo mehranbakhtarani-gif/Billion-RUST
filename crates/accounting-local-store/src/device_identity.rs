@@ -60,6 +60,11 @@ impl DeviceSigningIdentity {
         let key = VerifyingKey::from_bytes(public_key).map_err(|_| DeviceIdentityError::InvalidSecret)?;
         let signature = Signature::from_slice(&operation.device_signature)
             .map_err(|_| DeviceIdentityError::InvalidSignature)?;
+        // A payload/hash mismatch means the signed envelope was altered or is corrupt.
+        // Report it as an authentication failure, not a serialization failure.
+        if LocalOperationEnvelope::hash_payload(&operation.encrypted_payload) != operation.payload_hash {
+            return Err(DeviceIdentityError::InvalidSignature);
+        }
         let bytes = operation.signing_bytes().map_err(|_| DeviceIdentityError::SerializationFailed)?;
         key.verify_strict(&bytes, &signature)
             .map_err(|_| DeviceIdentityError::InvalidSignature)
@@ -112,6 +117,12 @@ mod tests {
         identity.sign_operation(&mut op).unwrap();
         assert!(DeviceSigningIdentity::verify_operation(&identity.public_key_bytes(), &op).is_ok());
         op.encrypted_payload[0] ^= 1;
+        assert_eq!(
+            DeviceSigningIdentity::verify_operation(&identity.public_key_bytes(), &op),
+            Err(DeviceIdentityError::InvalidSignature)
+        );
+        op.encrypted_payload[0] ^= 1;
+        op.payload_hash[0] ^= 1;
         assert_eq!(
             DeviceSigningIdentity::verify_operation(&identity.public_key_bytes(), &op),
             Err(DeviceIdentityError::InvalidSignature)
