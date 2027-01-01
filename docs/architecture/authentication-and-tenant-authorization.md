@@ -46,7 +46,9 @@ The initial permission-key vocabulary is:
 - `journal.read`, `journal.create_draft`, `journal.update_draft`, `journal.post`, `journal.reverse`
 - `account.read`, `account.manage`
 - `party.read`, `party.manage`
+- `ledger.trial_balance.read`, `ledger.closing.read`
 - `financial_statement.read`
+- `journal.read_drafts`
 - `tenant.members.manage`, `tenant.roles.manage`
 
 This is a candidate vocabulary, not yet a default role matrix. Role templates and separation-of-duties constraints require a separate review of actual company workflows.
@@ -61,3 +63,4 @@ This is a candidate vocabulary, not yet a default role matrix. Role templates an
 - The initial protected endpoint is `GET /v1/tenants/{tenant_id}/reports/trial-balance`. It requires `ledger.trial_balance.read`; optional drafts and closing entries require separate permissions.
 - Liveness is public at `/health/live`. No readiness endpoint, production listener/bootstrap, concrete OIDC verifier, BFF cookie session, CSRF handling or deployment secret configuration exists yet.
 - API amount serialization represents `i128` minor units as decimal strings to avoid JavaScript IEEE-754 precision loss.
+- The current API has no write route; journal posting remains an Application command and must not be exposed until request schema, idempotency-header policy, CSRF/session mode and end-to-end authorization tests are completed.
