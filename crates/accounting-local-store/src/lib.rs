@@ -1,3 +1,4 @@
+#[rustfmt::skip]
 pub mod cipher;
 //! Durable per-device SQLite store. Business payloads are stored as ciphertext only.
 use std::str::FromStr;
