@@ -166,7 +166,8 @@
 - [ ] افزودن migrationهای نسخه‌دار بعدی همراه با آزمون upgrade از هر نسخه پشتیبانی‌شده و سیاست rollback/backup قبل از migration.
 - [ ] پیاده‌سازی backup رمزنگاری‌شده، سازگار با WAL، نسخه‌دار و integrity/authenticity-checked.
 - [ ] پیاده‌سازی restore اتمیک، اعتبارسنجی قبل از جایگزینی، جلوگیری از overwrite مخرب و rollback.
-- [ ] افزودن تست wrong-key، tamper، crash، corruption، disk-full، restore و key recovery.
+- [x] افزودن تست‌های tamper برای ciphertext، salt، nonce و fingerprint در بسته‌بندی DEK؛ همچنین رد device اشتباه و envelope ناقص. این تست‌ها نوشته شده‌اند و نتیجه CI commit جدید هنوز باید بررسی شود.
+- [ ] افزودن تست wrong-key، crash، corruption، disk-full، restore و key recovery.
 - [ ] ارزیابی zeroization و نگهداری امن کلید در حافظه.
 - [ ] اثبات دوام داده در شرایط واقعی هر پلتفرم؛ WAL و secure_delete معادل full-database encryption یا backup نیستند.
 
@@ -218,7 +219,8 @@
 ## 11. کیفیت، امنیت و آماده‌سازی انتشار
 
 - [x] خطای Clippy مربوط به lint مربوط به manual_range_contains در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شده است.
-- [ ] اجرای CI پس از اصلاح Clippy: [Run 53106606957](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106606957) روی commit کد `91b70fed2b68971b58fbf907a4dc092f16428430` هنوز در حال اجراست؛ تست‌های Workspace هنوز در حال اجرا بودند و Clippy و PostgreSQL هنوز نتیجه نهایی نداشتند.
+- [x] اجرای CI پس از اصلاح Clippy: [Run 53106606957](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106606957) روی commit `91b70fed2b68971b58fbf907a4dc092f16428430` با نتیجه success کامل شد. این نتیجه مربوط به همان SHA است و به commitهای بعدی تعمیم داده نمی‌شود.
+- [ ] اجرای CI برای تست‌های tamper بسته‌بندی کلید در commit جدید `e3498783c347e5feeeb40ec8cef943e82c751a7b`.
 - [ ] اجرای PR CI [Run 53106630851](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53106630851) برای HEAD مستنداتی `aec7cd8809858bb97ed5f4010746d39b56ebc9f1` نیز هنگام آخرین بررسی در حال اجرا بود.
 - [ ] افزودن coverage هدفمند برای تمام قواعد Domain و مسیرهای حساس.
 - [ ] افزودن تست end-to-end از API تا PostgreSQL با role محدود برای تمام commandها.
@@ -262,4 +264,5 @@
 | 2027-01-01 | ایجاد نسخه اولیه Roadmap بر اساس تاریخچه PR، کد شاخه کاری، اسناد مهاجرت و نتیجه CI روی HEAD ثبت‌شده. |
 | 2027-01-01 | حذف مسیرهای عمومی دسترسی مستقیم به SQLite pool؛ افزودن schema version 1 و migration تراکنشی برای دیتابیس‌های legacy بدون نسخه؛ افزودن تست حفظ داده و رد نسخه schema ناشناخته. اجرای CI اولیه در Clippy شکست خورد و lint مربوطه در commit `91b70fed2b68971b58fbf907a4dc092f16428430` اصلاح شد؛ اجرای مجدد هنوز در حال انجام است. |
 | 2027-01-01 | تعیین PWA به‌عنوان پلتفرم محصول؛ تصویب IndexedDB + WebCrypto و هم‌راستاسازی ADR ذخیره‌سازی، معماری offline-first و UI spec. این تصمیم معماری است و پیاده‌سازی PWA هنوز انجام نشده است. |
+| 2027-01-01 | افزودن آزمون‌های tamper و envelope-malformation برای بسته‌بندی کلید DEK، شامل دست‌کاری ciphertext، salt، nonce و fingerprint و کنترل tenant/device؛ CI برای commit جدید در انتظار نتیجه است. |
 
