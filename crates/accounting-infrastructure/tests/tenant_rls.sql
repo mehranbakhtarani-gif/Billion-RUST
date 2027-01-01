@@ -190,11 +190,49 @@ VALUES
     ('00000000-0000-0000-0000-0000000000a1',
      '00000000-0000-0000-0000-0000000000d7', 'journal.post'),
     ('00000000-0000-0000-0000-0000000000a1',
-     '00000000-0000-0000-0000-0000000000d7', 'ledger.trial_balance.read');
+     '00000000-0000-0000-0000-0000000000d7', 'ledger.trial_balance.read'),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000d7', 'journal.create_draft'),
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000d7', 'sync.push');
 INSERT INTO tenant_memberships (tenant_id, user_id, role_id, status, joined_at)
 VALUES ('00000000-0000-0000-0000-0000000000a1',
         '00000000-0000-0000-0000-0000000000d4',
         '00000000-0000-0000-0000-0000000000d7', 'active', now());
+
+-- Disposable fixture for the isolated sync validation adapter integration test.
+INSERT INTO tenant_devices
+    (tenant_id, device_id, actor_user_id, label, signing_public_key)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000d9',
+     '00000000-0000-0000-0000-0000000000d4',
+     'CI sync validator device', decode(repeat('55', 32), 'hex'));
+
+INSERT INTO sync_operations
+    (tenant_id, operation_id, device_id, actor_user_id, aggregate_type, aggregate_id,
+     aggregate_revision, device_sequence, schema_version, created_at_device,
+     payload_hash, encrypted_payload, device_signature, dependencies)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c1',
+     '00000000-0000-0000-0000-0000000000d9',
+     '00000000-0000-0000-0000-0000000000d4',
+     'journal', '00000000-0000-0000-0000-0000000000c2',
+     1, 1, 1, now(),
+     decode(repeat('44', 32), 'hex'), decode('0200', 'hex'),
+     decode(repeat('66', 64), 'hex'), '[]'::jsonb);
+
+INSERT INTO sync_operation_results
+    (tenant_id, operation_id, disposition, response_code, response_body)
+VALUES
+    ('00000000-0000-0000-0000-0000000000a1',
+     '00000000-0000-0000-0000-0000000000c1',
+     'pending_validation', 'awaiting_domain_validation', '{}'::jsonb);
+
+INSERT INTO sync_validation_jobs (tenant_id, operation_id)
+VALUES ('00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000c1');
 
 INSERT INTO journal_entries
     (tenant_id, id, fiscal_year, document_number, jalali_date, status,
@@ -321,7 +359,9 @@ $$;
 
 -- Only the isolated validation workload may append terminal sync decisions.
 -- The API runtime can read outcomes but cannot manufacture central acceptance.
-CREATE ROLE billion_sync_validator_test NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+CREATE ROLE billion_sync_validator_test LOGIN PASSWORD 'ci_validator_only'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT CONNECT ON DATABASE billion_rust_test TO billion_sync_validator_test;
 GRANT USAGE ON SCHEMA public TO billion_sync_validator_test;
 GRANT SELECT ON sync_operations, tenant_devices, tenant_memberships, tenant_roles,
     tenant_role_permissions, tenants, accounts, parties, fiscal_periods, tenant_data_keys,
@@ -346,5 +386,4 @@ BEGIN
     END IF;
 END;
 $;
-DROP OWNED BY billion_sync_validator_test;
-DROP ROLE billion_sync_validator_test;
+-- Keep the isolated CI validator role alive for the dedicated adapter integration test.
