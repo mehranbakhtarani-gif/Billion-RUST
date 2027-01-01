@@ -513,3 +513,18 @@
 - [ ] ایجاد composition root واقعی و اتصال آن به bootstrap، logout، tenant switch و dispose منابع Worker/IndexedDB/BroadcastChannel.
 - [ ] افزودن تست‌های مرورگری واقعی برای lock هم‌زمان چندتب و جابه‌جایی workspace؛ تست فعلی browser CI اجرای Worker را پوشش می‌دهد، نه همهٔ سناریوهای key lifecycle.
 - UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
+
+
+## 30. Composition root زیرساخت رمزنگاری و ذخیره‌سازی PWA — prototype
+
+- [x] افزودن `createWorkspacePwaRuntime()` برای ساخت هماهنگ IndexedDB store، KDF Worker، WorkspaceKeySession، BroadcastChannel coordinator و WorkspaceKeyLifecycle.
+- [x] محدودکردن سطح نشست قابل‌دسترسی caller به `WorkspaceKeySessionLease`؛ فعال‌سازی و قفل کلید از طریق runtime انجام می‌شود.
+- [x] افزودن facade برای enrollment، unlock، lock و dispose؛ dispose نشست را قفل، پیام قفل را منتشر، Worker را terminate و IndexedDB را می‌بندد.
+- [x] پاک‌سازی منابع ساخته‌شده در صورت شکست ایجاد Worker یا کانال.
+- [x] افزودن تست ترکیبی برای ساخت runtime، persist/unlock، قفل، dispose و مسیر شکست initialization.
+- [x] مستندسازی قرارداد scope opaque مشترک بین تب‌های یک workspace؛ شناسه tenant/user یا داده محرمانه نباید در نام کانال قرار گیرد.
+- [ ] اجرای PWA CI روی commit این مرحله و بررسی check، unit tests، Playwright و build.
+- [ ] اتصال runtime به اپلیکیشن میزبان واقعی: احراز هویت، logout، تغییر tenant/workspace، navigation و Service Worker هنوز در PWA وجود ندارند.
+- [ ] افزودن تست مرورگر واقعی برای دو تب مجزا و قفل workspace در تب دیگر؛ تست فعلی composition از کانال fake استفاده می‌کند.
+- [ ] تکمیل passphrase policy، recovery، rotation، nonce lifecycle، backup/restore، metadata/index encryption و بررسی امنیتی مستقل.
+- UI تغییری ندارد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
