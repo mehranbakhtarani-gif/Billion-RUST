@@ -14,6 +14,7 @@ use std::str::FromStr;
 use accounting_application::{
     context::AuthenticatedContext,
     offline::{DeviceEnrollmentChallenge, DeviceEnrollmentRepository, DeviceEnrollmentRequest, EnrolledDevice, LocalOperationEnvelope, PulledRecord, SyncDisposition, SyncIngressRepository, SyncPullPage, SyncPushResult},
+    sync_validation::{PendingSyncOperation, SyncTerminalDecision, SyncValidationContext, SyncValidationRepository},
     ports::{
         AccountingReadRepository, AccountingUnitOfWork, AuthorizationError, JournalPostingAuthorizer,
         JournalPostingTransaction, LedgerRecord, PartyDirectoryReadRepository, RepositoryError, IdempotencyClaim, IdempotencyError, TenantIdentityRepository,
@@ -25,6 +26,7 @@ use accounting_domain::{
     journal::{JournalEntry, JournalLine, JournalStatus},
     ledger::LedgerEntryKind,
     money::{Currency, Money},
+    PostingPolicy, validate_for_posting,
 };
 use async_trait::async_trait;
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
@@ -1040,6 +1042,314 @@ impl DeviceEnrollmentRepository for PgAccountingStore {
             },
         ).await?;
         database(tx.commit().await)
+    }
+}
+
+
+
+/// Dedicated repository for the validation workload. Its pool must use a
+/// separate PostgreSQL role from the public API runtime role.
+#[derive(Clone)]
+pub struct PgSyncValidationRepository {
+    pool: PgPool,
+}
+
+impl PgSyncValidationRepository {
+    pub fn new(validation_pool: PgPool) -> Self { Self { pool: validation_pool } }
+    pub fn pool(&self) -> &PgPool { &self.pool }
+}
+
+async fn load_validation_period(
+    tx: &mut Transaction<'static, Postgres>,
+    tenant: Uuid,
+    fiscal_year: u16,
+) -> Result<FiscalPeriod, RepositoryError> {
+    database(acquire_advisory_lock(tx, "fiscal-period", tenant, &fiscal_year.to_string()).await)?;
+    let row = database(sqlx::query(
+        "SELECT locked_through_jalali, ends_on_jalali, status
+         FROM fiscal_periods WHERE tenant_id=$1 AND fiscal_year=$2"
+    ).bind(tenant).bind(i16::try_from(fiscal_year)
+        .map_err(|_| repository_error("invalid_fiscal_year", "fiscal year is out of range"))?)
+     .fetch_optional(&mut **tx).await)?;
+    let row = row.ok_or_else(|| repository_error("fiscal_period_not_found", "fiscal period does not exist"))?;
+    let locked: Option<i32> = database(row.try_get("locked_through_jalali"))?;
+    let ends: i32 = database(row.try_get("ends_on_jalali"))?;
+    let status: String = database(row.try_get("status"))?;
+    let locked = if status == "open" { locked } else { Some(ends) };
+    Ok(FiscalPeriod::new(fiscal_year, locked.map(date_from_key).transpose()?))
+}
+
+async fn validation_authorization_is_current(
+    tx: &mut Transaction<'static, Postgres>,
+    tenant: Uuid,
+    actor: Uuid,
+    device: Uuid,
+) -> Result<bool, RepositoryError> {
+    database(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1
+            FROM tenants t
+            JOIN tenant_memberships m ON m.tenant_id=t.id
+            JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+            JOIN tenant_devices d ON d.tenant_id=m.tenant_id AND d.actor_user_id=m.user_id
+            WHERE t.id=$1 AND t.status='active'
+              AND m.user_id=$2 AND m.status='active'
+              AND rp.permission_key='journal.create_draft'
+              AND d.device_id=$3 AND d.revoked_at IS NULL
+        )"
+    ).bind(tenant).bind(actor).bind(device).fetch_one(&mut **tx).await)
+}
+
+#[async_trait]
+impl SyncValidationRepository for PgSyncValidationRepository {
+    async fn claim_pending(
+        &self,
+        tenant_id: &str,
+        worker_id: &str,
+        limit: usize,
+        lease_seconds: u32,
+    ) -> Result<Vec<PendingSyncOperation>, RepositoryError> {
+        if worker_id.trim().is_empty() || limit == 0 || limit > 100 || !(10..=900).contains(&lease_seconds) {
+            return Err(repository_error("invalid_validation_claim", "worker claim parameters are invalid"));
+        }
+        let tenant = parse_uuid(tenant_id, "tenant_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, tenant_id).await?;
+        let operation_ids: Vec<Uuid> = database(sqlx::query_scalar(
+            "WITH selected AS (
+                SELECT tenant_id, operation_id
+                FROM sync_validation_jobs
+                WHERE tenant_id=$1 AND (
+                    (state IN ('pending','retryable') AND available_at <= now())
+                    OR (state='leased' AND lease_expires_at <= now())
+                )
+                ORDER BY available_at, operation_id
+                LIMIT $3
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE sync_validation_jobs j
+               SET state='leased', lease_owner=$2,
+                   lease_expires_at=now() + ($4 * interval '1 second'),
+                   attempts=attempts+1, updated_at=now()
+              FROM selected s
+             WHERE j.tenant_id=s.tenant_id AND j.operation_id=s.operation_id
+            RETURNING j.operation_id"
+        ).bind(tenant).bind(worker_id).bind(i64::try_from(limit).unwrap_or(100))
+         .bind(i64::from(lease_seconds)).fetch_all(&mut *tx).await)?;
+        let mut operations = Vec::with_capacity(operation_ids.len());
+        for operation_id in operation_ids {
+            let row = database(sqlx::query(
+                "SELECT actor_user_id::text AS actor_id, device_id::text AS device_id,
+                        operation_id::text AS operation_id, aggregate_type, aggregate_id,
+                        aggregate_revision, schema_version, encrypted_payload
+                 FROM sync_operations
+                 WHERE tenant_id=$1 AND operation_id=$2"
+            ).bind(tenant).bind(operation_id).fetch_one(&mut *tx).await)?;
+            let aggregate_revision: i64 = database(row.try_get("aggregate_revision"))?;
+            let schema_version: i32 = database(row.try_get("schema_version"))?;
+            operations.push(PendingSyncOperation {
+                tenant_id: tenant.to_string(),
+                actor_id: database(row.try_get("actor_id"))?,
+                device_id: database(row.try_get("device_id"))?,
+                operation_id: database(row.try_get("operation_id"))?,
+                aggregate_type: database(row.try_get("aggregate_type"))?,
+                aggregate_id: database(row.try_get("aggregate_id"))?,
+                aggregate_revision: u64::try_from(aggregate_revision)
+                    .map_err(|_| repository_error("invalid_sync_revision", "aggregate revision is invalid"))?,
+                schema_version: u32::try_from(schema_version)
+                    .map_err(|_| repository_error("invalid_sync_schema", "schema version is invalid"))?,
+                encrypted_payload: database(row.try_get("encrypted_payload"))?,
+            });
+        }
+        database(tx.commit().await)?;
+        Ok(operations)
+    }
+
+    async fn load_authoritative_context(
+        &self,
+        operation: &PendingSyncOperation,
+        fiscal_year: u16,
+    ) -> Result<SyncValidationContext, RepositoryError> {
+        let tenant = parse_uuid(&operation.tenant_id, "tenant_id")?;
+        let actor = parse_uuid(&operation.actor_id, "actor_id")?;
+        let device = parse_uuid(&operation.device_id, "device_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, &operation.tenant_id).await?;
+        if !validation_authorization_is_current(&mut tx, tenant, actor, device).await? {
+            let active_device: bool = database(sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM tenant_devices WHERE tenant_id=$1 AND device_id=$2 AND actor_user_id=$3 AND revoked_at IS NULL)"
+            ).bind(tenant).bind(device).bind(actor).fetch_one(&mut *tx).await)?;
+            return Err(if active_device {
+                repository_error("forbidden", "current journal.create_draft permission is required")
+            } else {
+                repository_error("device_revoked", "enrolled device is no longer active")
+            });
+        }
+        let chart = load_chart(&mut tx, tenant, false).await?;
+        let fiscal_period = load_validation_period(&mut tx, tenant, fiscal_year).await?;
+        let rows = database(sqlx::query(
+            "SELECT id::text AS id FROM parties WHERE tenant_id=$1 AND is_active=TRUE"
+        ).bind(tenant).fetch_all(&mut *tx).await)?;
+        let mut known_party_ids = std::collections::BTreeSet::new();
+        for row in rows {
+            known_party_ids.insert(database(row.try_get("id"))?);
+        }
+        database(tx.commit().await)?;
+        Ok(SyncValidationContext {
+            chart,
+            fiscal_period,
+            // Party dimensions marked required in the authoritative chart are enforced
+            // server-side; the client cannot weaken this posting policy.
+            posting_policy: PostingPolicy { require_party_dimensions: true, drafts_may_be_posted: true },
+            known_party_ids,
+        })
+    }
+
+    async fn finalize_operation(
+        &self,
+        worker_id: &str,
+        operation: &PendingSyncOperation,
+        decision: SyncTerminalDecision,
+    ) -> Result<SyncTerminalDecision, RepositoryError> {
+        let tenant = parse_uuid(&operation.tenant_id, "tenant_id")?;
+        let actor = parse_uuid(&operation.actor_id, "actor_id")?;
+        let device = parse_uuid(&operation.device_id, "device_id")?;
+        let operation_id = parse_uuid(&operation.operation_id, "operation_id")?;
+        let mut tx = begin_tenant_transaction(&self.pool, &operation.tenant_id).await?;
+        let lease = database(sqlx::query(
+            "SELECT state, lease_owner, (lease_expires_at > now()) AS lease_valid
+             FROM sync_validation_jobs
+             WHERE tenant_id=$1 AND operation_id=$2
+             FOR UPDATE"
+        ).bind(tenant).bind(operation_id).fetch_optional(&mut *tx).await)?;
+        let Some(lease) = lease else {
+            return Err(repository_error("validation_job_not_found", "validation lease does not exist"));
+        };
+        let state: String = database(lease.try_get("state"))?;
+        let lease_owner: Option<String> = database(lease.try_get("lease_owner"))?;
+        let lease_valid: bool = database(lease.try_get("lease_valid"))?;
+        if state != "leased" || lease_owner.as_deref() != Some(worker_id) || !lease_valid {
+            return Err(repository_error("validation_lease_lost", "worker no longer owns a valid lease"));
+        }
+
+        let mut final_decision = decision;
+        if let SyncTerminalDecision::AcceptedJournalDraft(journal) = &final_decision {
+            if operation.aggregate_revision != 1 || journal.id != operation.aggregate_id {
+                final_decision = SyncTerminalDecision::Conflict { code: "aggregate_revision_conflict".into() };
+            } else if !validation_authorization_is_current(&mut tx, tenant, actor, device).await? {
+                final_decision = SyncTerminalDecision::Rejected { code: "sync_authorization_revoked".into() };
+            } else {
+                database(acquire_advisory_lock(&mut tx, "journal", tenant, &journal.id).await)?;
+                let chart = load_chart(&mut tx, tenant, true).await?;
+                let period = load_validation_period(&mut tx, tenant, journal.date.year).await?;
+                let party_rows = database(sqlx::query(
+                    "SELECT id::text AS id FROM parties WHERE tenant_id=$1 AND is_active=TRUE"
+                ).bind(tenant).fetch_all(&mut *tx).await)?;
+                let mut known_parties = std::collections::BTreeSet::new();
+                for row in party_rows { known_parties.insert(database(row.try_get("id"))?); }
+                let unknown_party = journal.lines.iter().any(|line| line.party_id.as_ref()
+                    .is_some_and(|id| !known_parties.contains(id)));
+                let errors = validate_for_posting(
+                    journal, &chart, &period,
+                    PostingPolicy { require_party_dimensions: true, drafts_may_be_posted: true },
+                );
+                if unknown_party || !errors.is_empty() {
+                    final_decision = SyncTerminalDecision::Rejected {
+                        code: if unknown_party { "unknown_party_reference" } else { "journal_domain_validation_failed" }.into(),
+                    };
+                } else {
+                    let journal_id = parse_uuid(&journal.id, "journal_id")?;
+                    let duplicate: bool = database(sqlx::query_scalar(
+                        "SELECT EXISTS (
+                            SELECT 1 FROM journal_entries
+                            WHERE tenant_id=$1 AND (id=$2 OR document_number=$3)
+                        )"
+                    ).bind(tenant).bind(journal_id).bind(&journal.document_number)
+                     .fetch_one(&mut *tx).await)?;
+                    if duplicate {
+                        final_decision = SyncTerminalDecision::Conflict { code: "central_journal_or_document_exists".into() };
+                    } else if let Some(first_line) = journal.lines.first() {
+                        let currency = first_line.debit.currency();
+                        let scale = first_line.debit.scale();
+                        database(sqlx::query(
+                            "INSERT INTO journal_entries
+                             (tenant_id,id,fiscal_year,document_number,jalali_date,description,status,entry_kind,currency,amount_scale,created_by)
+                             VALUES ($1,$2,$3,$4,$5,$6,'draft','regular',$7,$8,$9)"
+                        ).bind(tenant).bind(journal_id)
+                         .bind(i16::try_from(journal.date.year).map_err(|_| repository_error("invalid_fiscal_year", "fiscal year is invalid"))?)
+                         .bind(&journal.document_number).bind(date_key(journal.date)).bind(&journal.description)
+                         .bind(currency.code()).bind(i16::from(scale)).bind(actor)
+                         .execute(&mut *tx).await)?;
+                        for (index, line) in journal.lines.iter().enumerate() {
+                            let account_id: Uuid = database(sqlx::query_scalar(
+                                "SELECT id FROM accounts WHERE tenant_id=$1 AND code=$2 AND is_active=TRUE"
+                            ).bind(tenant).bind(&line.account_code).fetch_one(&mut *tx).await)?;
+                            let party_id = line.party_id.as_deref().map(|id| parse_uuid(id, "party_id")).transpose()?;
+                            let cost_center_id = line.cost_center_id.as_deref().map(|id| parse_uuid(id, "cost_center_id")).transpose()?;
+                            let project_id = line.project_id.as_deref().map(|id| parse_uuid(id, "project_id")).transpose()?;
+                            database(sqlx::query(
+                                "INSERT INTO journal_lines
+                                 (tenant_id,journal_id,line_number,account_id,description,debit_minor_units,credit_minor_units,party_id,cost_center_id,project_id)
+                                 VALUES ($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10)"
+                            ).bind(tenant).bind(journal_id).bind(i32::try_from(index+1).unwrap_or(i32::MAX))
+                             .bind(account_id).bind(&line.description)
+                             .bind(line.debit.units().to_string()).bind(line.credit.units().to_string())
+                             .bind(party_id).bind(cost_center_id).bind(project_id)
+                             .execute(&mut *tx).await)?;
+                        }
+                    } else {
+                        final_decision = SyncTerminalDecision::Rejected { code: "empty_journal".into() };
+                    }
+                }
+            }
+        }
+
+        let (disposition, response_code, response_body, accepted_sequence) = match &final_decision {
+            SyncTerminalDecision::AcceptedJournalDraft(journal) => {
+                let sequence: i64 = database(sqlx::query_scalar("SELECT nextval('sync_accepted_sequence')")
+                    .fetch_one(&mut *tx).await)?;
+                ("accepted", "accepted_journal_draft", serde_json::json!({
+                    "central_id": journal.id, "central_version": 1, "state": "draft"
+                }), Some(sequence))
+            }
+            SyncTerminalDecision::Conflict { code } => {
+                ("conflict", code.as_str(), serde_json::json!({"code": code}), None)
+            }
+            SyncTerminalDecision::Rejected { code } => {
+                ("rejected", code.as_str(), serde_json::json!({"code": code}), None)
+            }
+        };
+        database(sqlx::query(
+            "INSERT INTO sync_operation_decisions
+             (decision_id,tenant_id,operation_id,disposition,response_code,response_body,accepted_sequence)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)"
+        ).bind(Uuid::new_v4()).bind(tenant).bind(operation_id).bind(disposition)
+         .bind(response_code).bind(response_body.clone()).bind(accepted_sequence)
+         .execute(&mut *tx).await)?;
+        append_audit_event(
+            &mut tx,
+            AuditEvent {
+                tenant_id: tenant,
+                actor_id: Some(actor),
+                action_key: match disposition {
+                    "accepted" => "sync.operation_accepted",
+                    "conflict" => "sync.operation_conflict",
+                    _ => "sync.operation_rejected",
+                },
+                aggregate_type: "sync_operation",
+                aggregate_id: operation_id,
+                correlation_id: Some(operation_id),
+                metadata: response_body,
+            },
+        ).await?;
+        database(sqlx::query(
+            "UPDATE sync_validation_jobs
+             SET state='completed', lease_owner=NULL, lease_expires_at=NULL,
+                 last_error_code=$3, updated_at=now()
+             WHERE tenant_id=$1 AND operation_id=$2 AND lease_owner=$4"
+        ).bind(tenant).bind(operation_id)
+         .bind(if disposition == "accepted" { Option::<String>::None } else { Some(response_code.to_owned()) })
+         .bind(worker_id).execute(&mut *tx).await)?;
+        database(tx.commit().await)?;
+        Ok(final_decision)
     }
 }
 
