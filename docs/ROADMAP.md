@@ -5,7 +5,7 @@
 - آخرین بازبینی: 2027-01-01
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- HEAD پیش از ثبت این به‌روزرسانی: `b57c8a8e3bb2b1ff15228f3720289e015aed0989`
+- HEAD پیش از آخرین اصلاح manifest: `3beff39ffc9c2604c05fda3875a31dc3bf399ab7`؛ اصلاح metadata crate در commit `5a854a6a943ba15b9fff83d42704a373a12414e6` ثبت شده و CI آن در حال اجراست.
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
@@ -142,9 +142,10 @@
 - [x] تعیین مسئولیت Rust برای Domain، Application، قواعد حسابداری، محاسبات دقیق و مرجع authoritative سمت سرور.
 - [x] تعیین مسئولیت React/TypeScript برای Presentation و APIهای بومی مرورگر (IndexedDB، WebCrypto و Service Worker).
 - [x] ثبت سیاست استفاده محدود و هدفمند از WebAssembly برای اجرای مشترک منطق محاسباتی Domain؛ WASM جایگزین مرورگر، ذخیره‌سازی، رمزنگاری یا مجوزدهی سرور نیست.
-- [ ] انتخاب اولین use case واقعی برای facade مبتنی بر WASM؛ تا پیش از اثبات نیاز، crate و dependency جدید اضافه نشود.
-- [ ] افزودن build target wasm و parity tests در CI پس از تثبیت use case و DTOهای facade.
-- [ ] افزودن typed TypeScript adapter و اجرای محاسبات سنگین در Web Worker در صورت نیاز اندازه‌گیری‌شده.
+- [x] انتخاب Argon2id برای نمونه اولیه محدود WASM به‌عنوان use case مشخص KDF؛ این انتخاب صرفاً برای ارزیابی چرخه عمر کلید PWA است، نه انتقال Domain یا رمزنگاری AES-GCM به WASM.
+- [x] افزودن build target بهینه `wasm32-unknown-unknown` و تولید browser glue با `wasm-bindgen-cli` در CI؛ artifact مرورگری `accounting-kdf-browser` تولید و در CI روی SHA `3beff39ffc9c2604c05fda3875a31dc3bf399ab7` با موفقیت بارگذاری شد.
+- [ ] افزودن typed TypeScript adapter و اجرای KDF در Web Worker؛ glue تولیدشده هنوز به PWA متصل نشده است.
+- [ ] native/WASM parity واقعی، اجرای مرورگری، benchmark موبایل و review امنیتی.
 
 سند معماری: [rust-wasm-pwa-boundary.md](architecture/rust-wasm-pwa-boundary.md). این سند تصمیم معماری است و به معنی وجود frontend یا WASM اجرایی نیست.
 
@@ -254,7 +255,7 @@
 **وضعیت ثبت‌شده در این نسخه**
 
 - هسته Domain، بخش عمده Application، زیرساخت PostgreSQL، API اولیه، OIDC verifier، Server runtime و بخش اولیه local store پیاده‌سازی شده‌اند.
-- دو اجرای CI روی HEAD `973779ffa1e59b7ed11a886debedb97ca121153e` موفق‌اند.
+- Rust Push و PR CI روی HEAD `3beff39ffc9c2604c05fda3875a31dc3bf399ab7` موفق شدند؛ PWA PR CI همان SHA نیز موفق شد. Rust CI شامل build بهینه WASM، تولید binding مرورگر با `wasm-bindgen-cli`، artifact upload و تست‌های PostgreSQL/offline است. اجرای بعدی برای commit اصلاح metadata `5a854a6a943ba15b9fff83d42704a373a12414e6` هنوز در حال اجراست.
 - PR شماره 1 باز و Draft است و هنوز نباید merge شود.
 - Local store اکنون schema version 1 و مسیر adoption تراکنشی از schema قدیمیِ بدون نسخه دارد؛ migrationهای بعدی و سیاست rollback هنوز تکمیل نشده‌اند. رمزنگاری کامل فایل پایگاه داده، مدیریت کامل کلید و backup/restore همچنان پیاده‌سازی نشده‌اند.
 - پیاده‌سازی کامل sync چنددستگاهی و پذیرش نهایی سمت سرور هنوز تمام نشده است.
@@ -327,7 +328,7 @@
 - [x] افزودن خروجی ۳۲ بایتی با wrapper بومی Zeroizing و bridge محدود WASM؛ تولید salt، AES-GCM، wrapping و CryptoKey همچنان مسئولیت WebCrypto هستند.
 - [x] افزودن known-answer test با خروجی مرجع libargon2 و آزمون رد طول‌های نامعتبر ورودی.
 - [x] افزودن مرحله CI برای نصب target مرورگر و اجرای `cargo check -p accounting-kdf --target wasm32-unknown-unknown`.
-- [ ] تأیید اجرای CI روی commit نمونه اولیه؛ نتیجه تا زمان تکمیل workflow ثبت نشده است.
+- [x] تأیید build واقعی WASM و تولید browser bindings در Rust Push و PR CI روی commit `3beff39ffc9c2604c05fda3875a31dc3bf399ab7`؛ هر دو موفق شدند.
 - [ ] اجرای native/WASM parity واقعی، benchmark حافظه/زمان روی موبایل‌های پشتیبانی‌شده و بررسی memory clearing داخلی Argon2.
 - [ ] مقایسه کامل با `hash-wasm` و گزینه‌های مرورگری دیگر، شامل audit مستقل، زنجیره ساخت، اندازه artifact و رفتار worker/offline.
 - [ ] تصمیم نهایی KDF و پارامترهای نسخه‌دار؛ ADR چرخه عمر کلید همچنان Proposed است و key vault یا unlock پیاده‌سازی نشده است.
@@ -341,5 +342,5 @@
 - [x] خروجی KDF در حافظهٔ Rust با `Zeroizing` نگهداری می‌شود؛ bridge فقط یک `Uint8Array` متعلق به JavaScript برمی‌گرداند تا کلید Rust پس از کپی پاک شود.
 - [x] مسئولیت پاک‌سازی آرایهٔ JavaScript پس از import به WebCrypto همچنان بر عهدهٔ caller است؛ این پاک‌سازی تضمین حذف همهٔ کپی‌های runtime نیست.
 - [x] CI از `cargo check` به build واقعی release برای `wasm32-unknown-unknown` ارتقا یافت، اندازهٔ خام و gzip را گزارش می‌کند و فایل WASM را به‌عنوان artifact نگه می‌دارد.
-- [ ] اجرای مرورگری واقعی از طریق glue تولیدشدهٔ wasm-bindgen، worker و تست round-trip با WebCrypto هنوز انجام نشده است.
+- [ ] اجرای مرورگری واقعی از طریق glue تولیدشدهٔ wasm-bindgen، Web Worker و تست round-trip با WebCrypto هنوز انجام نشده است؛ در حال حاضر artifact فقط در CI ساخته می‌شود و در PWA bundle/runtime ادغام نشده است.
 - [ ] اندازه و latency روی دستگاه‌های موبایل واقعی هنوز اندازه‌گیری نشده است.
