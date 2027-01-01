@@ -129,3 +129,16 @@ A narrow session holder now exists at `apps/pwa/src/key-session.ts`:
 - Unit tests cover access while locked, explicit lock, lock-during-unlock invalidation and overlapping unlock requests.
 
 This is an in-memory coordination primitive, not a complete application session/security boundary. Dropping a JavaScript reference is best-effort memory hygiene, not guaranteed zeroization; already-started operations using a copied key reference are not revoked. Idle timeout, abortable operation scopes, multi-tab lock broadcast, logout/tenant-switch integration, recovery, rotation, nonce policy and independent security review remain open. The ADR remains Proposed and the KDF parameters remain prototype-only.
+
+
+## Cross-tab lock notification prototype — 2027-01-01
+
+A lock-only coordinator now exists in `apps/pwa/src/key-tab-coordinator.ts`:
+
+- Uses the browser BroadcastChannel API with a channel name derived only from a validated opaque workspace scope identifier; tenant IDs, user IDs and business metadata are not accepted as channel identifiers.
+- Sends a minimal versioned `{ version: 1, type: "lock" }` message only. No CryptoKey, passphrase, KEK, DEK bytes, tenant identifier or other secret is transmitted.
+- A valid lock notification clears the receiving tab's active session key reference. Malformed, unknown-version and non-lock messages are ignored.
+- Explicit coordinator lock closes the local session and broadcasts the lock to peer tabs; disposal removes the handler and closes the channel.
+- Unit tests cover two-tab propagation, malformed messages, opaque channel naming and disposal.
+
+This is best-effort same-origin coordination, not a security boundary: any same-origin context able to join the channel can force a denial-of-service lock. Broadcast delivery is not guaranteed across suspended, crashed or terminated tabs. A delayed lock message may conservatively lock a subsequently unlocked tab. All application lock paths must call the coordinator rather than the bare session method for propagation. Multi-tab unlock coordination, tab liveness, crash recovery, operation cancellation and independent security review remain open. No key material is broadcast. The ADR remains Proposed.
