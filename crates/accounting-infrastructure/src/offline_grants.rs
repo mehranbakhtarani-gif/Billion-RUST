@@ -108,6 +108,7 @@ impl OfflineGrantRepository for PgOfflineGrantRepository {
         device_id: &str,
         grant_id: &str,
         expires_at_unix: u64,
+        claims: &OfflineGrantClaims,
     ) -> Result<(), RepositoryError> {
         let tenant = Uuid::parse_str(context.tenant_id())
             .map_err(|_| RepositoryError::new("invalid_identifier", "tenant identifier is invalid"))?;
@@ -126,19 +127,36 @@ impl OfflineGrantRepository for PgOfflineGrantRepository {
             .bind(tenant.to_string())
             .execute(&mut *tx).await
             .map_err(|_| RepositoryError::new("database_unavailable", "could not establish tenant scope"))?;
+        let mut required_permissions = vec![
+            "offline.grant.issue".to_owned(),
+            "journal.create_draft".to_owned(),
+        ];
+        if claims.permissions.contains("sync.push") {
+            required_permissions.push("sync.push".to_owned());
+        }
+        if claims.permissions.contains("sync.pull") {
+            required_permissions.push("sync.pull".to_owned());
+        }
         let authorized: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-                SELECT 1
-                FROM tenants t
-                JOIN tenant_memberships m ON m.tenant_id=t.id
-                JOIN tenant_role_permissions rp ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
-                JOIN tenant_devices d ON d.tenant_id=m.tenant_id AND d.actor_user_id=m.user_id
-                WHERE t.id=$1 AND t.status='active'
-                  AND m.user_id=$2 AND m.status='active'
-                  AND rp.permission_key='offline.grant.issue'
-                  AND d.device_id=$3 AND d.revoked_at IS NULL
-            )"
-        ).bind(tenant).bind(actor).bind(device).fetch_one(&mut *tx).await
+            "SELECT
+                EXISTS (SELECT 1 FROM tenants WHERE id=$1 AND status='active')
+                AND EXISTS (SELECT 1 FROM tenant_memberships
+                            WHERE tenant_id=$1 AND user_id=$2 AND status='active')
+                AND EXISTS (SELECT 1 FROM tenant_devices
+                            WHERE tenant_id=$1 AND device_id=$3
+                              AND actor_user_id=$2 AND revoked_at IS NULL)
+                AND NOT EXISTS (
+                    SELECT 1 FROM unnest($4::text[]) required(permission_key)
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM tenant_memberships m
+                        JOIN tenant_role_permissions rp
+                          ON rp.tenant_id=m.tenant_id AND rp.role_id=m.role_id
+                        WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active'
+                          AND rp.permission_key=required.permission_key
+                    )
+                )"
+        ).bind(tenant).bind(actor).bind(device).bind(required_permissions)
+         .fetch_one(&mut *tx).await
             .map_err(|_| RepositoryError::new("database_unavailable", "could not re-check offline grant authorization"))?;
         if !authorized {
             return Err(RepositoryError::new("forbidden", "offline grant permission or device enrollment was revoked"));
@@ -151,7 +169,10 @@ impl OfflineGrantRepository for PgOfflineGrantRepository {
          .bind(serde_json::json!({
              "grant_id": grant_id,
              "device_id": device_id,
-             "expires_at_unix": expires_at
+             "expires_at_unix": expires_at,
+             "permissions": claims.permissions,
+             "allowed_commands": claims.allowed_commands,
+             "data_scope": claims.data_scope
          }))
          .execute(&mut *tx).await
          .map_err(|_| RepositoryError::new("database_unavailable", "could not audit offline grant issuance"))?;
