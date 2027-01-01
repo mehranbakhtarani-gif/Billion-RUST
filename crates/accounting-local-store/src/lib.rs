@@ -297,9 +297,10 @@ impl LocalAccountingStore for SqliteLocalStore {
              WHERE operation_id=? AND state IN ('locally_committed_pending_sync','sync_in_progress')"
         ).bind(operation_id).execute(&mut *tx).await.map_err(db)?;
         if result.rows_affected() == 0 { return Err(LocalStoreError::NotFound); }
-        sqlx::query(
+        let aggregate = sqlx::query(
             "UPDATE local_aggregates SET state='sync_in_progress' WHERE source_operation_id=?"
         ).bind(operation_id).execute(&mut *tx).await.map_err(db)?;
+        if aggregate.rows_affected() != 1 { return Err(LocalStoreError::NotFound); }
         tx.commit().await.map_err(db)
     }
 
