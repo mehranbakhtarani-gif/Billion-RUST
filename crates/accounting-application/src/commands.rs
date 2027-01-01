@@ -229,21 +229,21 @@ mod tests {
     async fn invalid_journal_rolls_back_without_mutating_draft() {
         let mut journal = fixture_journal(); journal.lines[1].credit = Money::new(900, Currency::Irr, 0).unwrap();
         let uow = memory_uow(journal); let command = command(uow.clone(), AllowPosting);
-        let result = command.post_draft(&context(), "journal-1").await;
+        let result = command.post_draft(&context(), "journal-1", "test-key-1").await;
         assert!(matches!(result, Err(ApplicationError::PostingValidation(errors)) if errors.iter().any(|e| matches!(e, ValidationError::Unbalanced { .. }))));
         assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Draft);
     }
     #[tokio::test]
     async fn authorization_failure_does_not_open_or_change_journal() {
         let uow = memory_uow(fixture_journal()); let command = command(uow.clone(), DenyPosting);
-        assert!(matches!(command.post_draft(&context(), "journal-1").await, Err(ApplicationError::Authorization(_))));
+        assert!(matches!(command.post_draft(&context(), "journal-1", "test-key-1").await, Err(ApplicationError::Authorization(_))));
         assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Draft);
     }
     #[tokio::test]
     async fn locked_fiscal_period_rejects_posting_and_rolls_back() {
         let uow = MemoryUnitOfWork { journal: Arc::new(Mutex::new(fixture_journal())), idempotency: Arc::new(Mutex::new(HashMap::new())), chart: fixture_chart(), period: FiscalPeriod::new(1404, Some(JalaliDate::new(1404, 9, 10).unwrap())) };
         let command = command(uow.clone(), AllowPosting);
-        let result = command.post_draft(&context(), "journal-1").await;
+        let result = command.post_draft(&context(), "journal-1", "test-key-1").await;
         assert!(matches!(result, Err(ApplicationError::PostingValidation(errors)) if errors.iter().any(|e| matches!(e, ValidationError::LockedPeriod))));
         assert_eq!(uow.journal.lock().unwrap().status, JournalStatus::Draft);
     }
@@ -251,6 +251,6 @@ mod tests {
     async fn already_posted_journal_cannot_be_posted_twice() {
         let mut journal = fixture_journal(); journal.status = JournalStatus::Posted;
         let command = command(memory_uow(journal), AllowPosting);
-        assert!(matches!(command.post_draft(&context(), "journal-1").await, Err(ApplicationError::JournalAlreadyPosted { .. })));
+        assert!(matches!(command.post_draft(&context(), "journal-1", "test-key-1").await, Err(ApplicationError::JournalAlreadyPosted { .. })));
     }
 }
