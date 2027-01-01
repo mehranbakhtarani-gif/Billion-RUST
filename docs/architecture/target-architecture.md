@@ -29,7 +29,7 @@ Domain
 | Crate / directory | Responsibility | Current status |
 |---|---|---|
 | `crates/accounting-domain` | Accounting entities, value objects, invariants, validation and pure calculations | Started |
-| `crates/accounting-application` | Read-only trial-balance query, repository port and presentation-neutral DTOs | Initial slice implemented; expanding |
+| `crates/accounting-application` | Read-only trial-balance, financial-statement and GL party-attribution queries; repository ports and presentation-neutral DTOs | Initial read use cases implemented; further commands and transaction boundaries remain |
 | `crates/accounting-infrastructure` | Database repositories, migrations, file storage and external adapters | Not started |
 | `crates/accounting-api` | Transport/API adapter, request validation and serialization | Not started |
 | `apps/accounting-ui` | Replaceable UI implementation consuming application/API contracts | Not started |
@@ -39,7 +39,7 @@ These are responsibility boundaries, not a requirement to create empty crates pr
 
 ## Application boundary
 
-Application use cases orchestrate domain services. They own the input/output contract presented to API and UI adapters. Ports are declared inward (in Application) and implemented outward (in Infrastructure). Domain types may be used internally by use cases, but UI-facing DTOs must be explicit, stable, versionable and independent of persistence models.
+Application use cases orchestrate domain services. The current read-only slice exposes trial-balance, GL-derived financial-statement and control-account party-attribution queries through explicit repository ports. The party-attribution result is not an independent invoice/payment subledger reconciliation. The financial-statement query currently uses one trial-balance snapshot for both balance sheet and P&L; a distinct pre-closing P&L snapshot remains future work. Application owns the input/output contract presented to API and UI adapters. Ports are declared inward (in Application) and implemented outward (in Infrastructure). Domain types may be used internally by use cases, but UI-facing DTOs must be explicit, stable, versionable and independent of persistence models.
 
 Commands that mutate accounting state must validate through Domain and persist atomically through an application-owned unit-of-work/transaction port. Posting, reversal, period closing and other irreversible actions must have explicit policies and audit records. Read queries must not mutate state.
 
