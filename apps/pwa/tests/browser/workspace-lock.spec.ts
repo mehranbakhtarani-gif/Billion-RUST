@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 
-async function openWorkspaceTabs(context: Parameters<Parameters<typeof test>[1]>[0]["context"]) {
+async function openWorkspaceTabs(context: BrowserContext) {
   const scope = `browser-lock-${crypto.randomUUID().replaceAll("-", "")}`;
   const first = await context.newPage();
   const second = await context.newPage();
