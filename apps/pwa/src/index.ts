@@ -34,3 +34,8 @@ export {
   WorkspaceKeySession,
   type WorkspaceKeySessionState
 } from "./key-session.js";
+export {
+  WorkspaceKeyTabCoordinator,
+  createWorkspaceKeyTabCoordinator,
+  type WorkspaceLockChannel
+} from "./key-tab-coordinator.js";
