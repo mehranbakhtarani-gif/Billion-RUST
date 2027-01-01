@@ -12,6 +12,7 @@ class FakeWorker extends EventTarget {
     Object.defineProperty(event, "preventDefault", { value: vi.fn() });
     this.dispatchEvent(event);
   }
+  messageError(): void { this.dispatchEvent(new Event("messageerror")); }
 }
 
 function fakeCryptoKey(): CryptoKey {
@@ -52,35 +53,38 @@ describe("KdfWorkerClient", () => {
     client.close();
   });
 
-  it("rejects pending requests when the worker fails or closes", async () => {
+  it("permanently closes after a worker runtime failure", async () => {
     const worker = new FakeWorker();
     const client = new KdfWorkerClient(worker as unknown as Worker);
     const failed = client.deriveKey(new Uint8Array([1]), new Uint8Array(16));
     worker.fail();
     await expect(failed).rejects.toThrow("KDF worker failed");
-    const closing = client.deriveKey(new Uint8Array([1]), new Uint8Array(16));
-    client.close();
-    await expect(closing).rejects.toThrow("KDF worker client closed");
+    expect(worker.terminated).toBe(true);
+    await expect(client.deriveKey(new Uint8Array([1]), new Uint8Array(16)))
+      .rejects.toThrow("KDF worker client is closed");
+    expect(worker.sent).toHaveLength(1);
   });
 
-  it("rejects key objects with missing or malformed usages", async () => {
+  it("permanently closes after a message deserialization failure", async () => {
     const worker = new FakeWorker();
     const client = new KdfWorkerClient(worker as unknown as Worker);
-    const pending = client.deriveKey(new Uint8Array([1]), new Uint8Array(16));
-    worker.respond({ id: 1, ok: true, key: {
-      type: "secret", extractable: false,
-      algorithm: { name: "AES-GCM", length: 256 }, usages: undefined
-    } });
-    await expect(pending).rejects.toThrow("Malformed KDF worker response");
-    client.close();
+    const failed = client.deriveKey(new Uint8Array([1]), new Uint8Array(16));
+    worker.messageError();
+    await expect(failed).rejects.toThrow("KDF worker message could not be deserialized");
+    expect(worker.terminated).toBe(true);
+    await expect(client.deriveKey(new Uint8Array([1]), new Uint8Array(16)))
+      .rejects.toThrow("KDF worker client is closed");
+    expect(worker.sent).toHaveLength(1);
   });
 
-  it("rejects malformed or extractable key responses", async () => {
+  it("permanently closes after malformed or invalid key responses", async () => {
     const worker = new FakeWorker();
     const client = new KdfWorkerClient(worker as unknown as Worker);
     const pending = client.deriveKey(new Uint8Array([1]), new Uint8Array(16));
     worker.respond({ id: 1, ok: true, key: new ArrayBuffer(32) });
     await expect(pending).rejects.toThrow("Malformed KDF worker response");
-    client.close();
+    expect(worker.terminated).toBe(true);
+    await expect(client.deriveKey(new Uint8Array([1]), new Uint8Array(16)))
+      .rejects.toThrow("KDF worker client is closed");
   });
 });
