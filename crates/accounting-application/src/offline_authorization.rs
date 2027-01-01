@@ -7,7 +7,8 @@
 use async_trait::async_trait;
 use std::collections::BTreeSet;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OfflineAuthorizationGrant {
     pub grant_id: String,
     pub tenant_id: String,
