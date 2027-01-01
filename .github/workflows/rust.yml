@@ -37,11 +37,19 @@ jobs:
           test -s "$wasm_file"
           echo "Raw WASM bytes: $(wc -c < "$wasm_file")"
           echo "Gzip WASM bytes: $(gzip -c "$wasm_file" | wc -c)"
-      - name: Upload browser WASM KDF artifact
+      - name: Generate browser bindings for KDF WASM
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.132 --locked
+          wasm-bindgen target/wasm32-unknown-unknown/release/accounting_kdf.wasm \
+            --target web \
+            --out-dir target/accounting-kdf-web
+          test -s target/accounting-kdf-web/accounting_kdf.js
+          test -s target/accounting-kdf-web/accounting_kdf_bg.wasm
+      - name: Upload browser KDF package
         uses: actions/upload-artifact@v4
         with:
-          name: accounting-kdf-wasm
-          path: target/wasm32-unknown-unknown/release/accounting_kdf.wasm
+          name: accounting-kdf-browser
+          path: target/accounting-kdf-web/
           if-no-files-found: error
       - name: Validate PostgreSQL migration
         run: |
