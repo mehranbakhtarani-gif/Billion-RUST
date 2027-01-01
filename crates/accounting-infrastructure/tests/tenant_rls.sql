@@ -335,7 +335,7 @@ BEGIN
     IF NOT has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'INSERT')
        OR has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'UPDATE')
        OR has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'DELETE')
-       OR NOT has_table_privilege('billion_sync_validator_test', 'sync_validation_jobs', 'UPDATE')
+       OR NOT has_column_privilege('billion_sync_validator_test', 'sync_validation_jobs', 'state', 'UPDATE')
        OR NOT has_table_privilege('billion_sync_validator_test', 'tenant_data_keys', 'SELECT')
        OR NOT has_table_privilege('billion_sync_validator_test', 'journal_entries', 'INSERT')
        OR NOT has_table_privilege('billion_sync_validator_test', 'journal_lines', 'INSERT')
