@@ -370,7 +370,7 @@ GRANT UPDATE (state, available_at, lease_owner, lease_expires_at, attempts, last
     ON sync_validation_jobs TO billion_sync_validator_test;
 GRANT INSERT ON sync_operation_decisions, journal_entries, journal_lines, audit_events TO billion_sync_validator_test;
 GRANT USAGE, SELECT ON SEQUENCE sync_accepted_sequence TO billion_sync_validator_test;
-DO $
+DO $$
 BEGIN
     IF NOT has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'INSERT')
        OR has_table_privilege('billion_sync_validator_test', 'sync_operation_decisions', 'UPDATE')
@@ -384,6 +384,5 @@ BEGIN
        OR has_table_privilege('billion_runtime_test', 'tenant_data_keys', 'SELECT') THEN
         RAISE EXCEPTION 'sync validator and API runtime role boundaries are invalid';
     END IF;
-END;
-$;
+END;$$;
 -- Keep the isolated CI validator role alive for the dedicated adapter integration test.
