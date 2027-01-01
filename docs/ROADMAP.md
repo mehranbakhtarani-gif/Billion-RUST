@@ -130,6 +130,8 @@
 
 ## 8. ذخیره‌سازی محلی و امنیت داده آفلاین
 
+**تصمیم پلتفرم (2027-01-01):** هدف کلاینت PWA است. IndexedDB + WebCrypto جهت معماری مرورگر تصویب شده، اما تا زمان پیاده‌سازی و آزمون، قابلیت انجام‌شده محسوب نمی‌شود. آداپتور SQLite فعلی مستقیماً آداپتور PWA نیست.
+
 - [x] ایجاد crate مستقل `accounting-local-store`.
 - [x] ایجاد آداپتور اولیه SQLite با WAL و اتصال محدود به یک connection.
 - [x] فعال‌سازی durability با `synchronous=FULL` و `secure_delete`.
@@ -142,11 +144,14 @@
 - [x] اجرای integrity check هنگام بازشدن مسیر استاندارد اتصال SQLite؛ خرابی به‌صورت fail-closed رد می‌شود.
 - [x] افزودن checkpoint کنترل‌شده WAL برای آماده‌سازی backup.
 - [x] افزودن تست ماندگاری سند و Outbox پس از بستن و بازگشایی store.
-- [ ] تعیین پلتفرم‌های هدف کلاینت: Browser/PWA، Desktop، Mobile و سیستم‌عامل/نسخه‌های پشتیبانی‌شده.
-- [ ] نهایی‌کردن ADR ذخیره‌سازی بر اساس ماتریس پلتفرم؛ ADR فعلی پیشنهاد پلتفرم‌محور است و انتخاب نهایی همه پلتفرم‌ها محسوب نمی‌شود.
-- [ ] رمزنگاری کامل پایگاه داده native در سطح فایل/صفحات، شامل metadata و indexها؛ رمزنگاری payload به‌تنهایی کافی نیست.
-- [ ] پیاده‌سازی adapter مرورگر با IndexedDB و WebCrypto، اگر Browser/PWA در ماتریس هدف باشد.
-- [ ] انتخاب و ادغام فناوری رمزنگاری native مانند SQLCipher یا جایگزین بررسی‌شده، پس از بررسی سازگاری، build و مجوز توزیع.
+- [x] تعیین پلتفرم هدف محصول: PWA نصب‌پذیر؛ استفاده روی دسکتاپ و موبایل از طریق مرورگرهای پشتیبانی‌شده است، نه برنامه‌های native مستقل.
+- [x] تصویب جهت معماری ذخیره‌سازی PWA در ADR: IndexedDB برای داده محلی تراکنشی و WebCrypto برای رمزنگاری authenticated تمام رکوردها و metadata حساس؛ پیاده‌سازی هنوز انجام نشده است.
+- [ ] پیاده‌سازی adapter مرورگر IndexedDB با قرارداد مستقل از Application و تراکنش اتمیک revision + Outbox.
+- [ ] پیاده‌سازی رمزنگاری کامل رکوردها، metadata و indexهای حساس با WebCrypto AES-GCM و طراحی leakage-reviewed برای جست‌وجو.
+- [ ] پیاده‌سازی Service Worker برای نصب، cache نسخه‌دار application shell و cold-start آفلاین؛ داده حسابداری حساس نباید در Cache API جایگزین store رمزنگاری‌شده شود.
+- [ ] طراحی و پیاده‌سازی key lifecycle مرورگر: generation، unlock، wrapping، persistence، recovery، rotation، lock/logout و device replacement.
+- [ ] پیاده‌سازی مدیریت quota، درخواست persistent storage، eviction، private browsing، multi-tab coordination و interrupted writes.
+- [ ] طراحی و پیاده‌سازی backup رمزنگاری‌شده و restore اعتبارسنجی‌شده/اتمیک مخصوص PWA.
 - [x] حذف مسیر عمومی `from_pool` و accessor عمومی `pool()` تا مصرف‌کننده نتواند store را با pool فاقد initialization/integrity check بسازد یا مستقیماً از مرز store عبور کند.
 - [ ] طراحی و پیاده‌سازی key lifecycle: تولید، unlock، نگهداری امن، چرخش، بازیابی و انتقال دستگاه.
 - [ ] اتصال کلیدها به OS keystore/secure enclave یا سازوکار امن متناسب با پلتفرم.
@@ -166,7 +171,8 @@
 - [x] ثبت صفحات و قابلیت‌هایی که قرارداد واقعی Domain/Application دارند.
 - [x] تفکیک قابلیت‌های فعلی از ماژول‌های آینده Hesab2 که هنوز قرارداد مقصد ندارند.
 - [x] ثبت اصول فارسی‌محور، RTL، تاریخ جلالی، مبلغ دقیق و وضعیت‌های آفلاین در مشخصات UI.
-- [ ] تعیین ماتریس نهایی پلتفرم و چارچوب frontend.
+- [x] تعیین PWA به‌عنوان پلتفرم محصول؛ دسکتاپ و موبایل از طریق PWA واکنش‌گرا و مرورگرهای پشتیبانی‌شده پوشش داده می‌شوند.
+- [ ] انتخاب چارچوب frontend.
 - [ ] تعریف design tokens و سیستم کامپوننت قابل استفاده مجدد.
 - [ ] پیاده‌سازی shell، navigation، session و workspace بر اساس قراردادها.
 - [ ] پیاده‌سازی صفحات Chart of Accounts، Journal، Trial Balance و Financial Statements.
