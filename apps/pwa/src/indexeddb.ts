@@ -48,6 +48,12 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+function validateEnvelopeId(envelopeId: string): void {
+  if (typeof envelopeId !== "string" || envelopeId.length === 0 || envelopeId.length > 256) {
+    throw new TypeError("envelopeId is required");
+  }
+}
+
 export class IndexedDbLocalStore {
   private constructor(
     private readonly database: IDBDatabase,
@@ -89,20 +95,13 @@ export class IndexedDbLocalStore {
     outboxBytes: Uint8Array,
     signal?: AbortSignal
   ): Promise<CommitResult> {
-    // WebCrypto runs before the transaction; awaiting it inside IDB can auto-commit.
     if (signal?.aborted) throw new DOMException("Operation aborted", "AbortError");
     const revisionRecordId = opaqueId(this.cryptoProvider);
     const outboxRecordId = opaqueId(this.cryptoProvider);
-
     const [revisionEnvelope, outboxEnvelope] = await Promise.all([
-      encryptRecord(key, {
-        ...context, recordId: revisionRecordId, purpose: "aggregate-revision"
-      }, revisionBytes, this.cryptoProvider),
-      encryptRecord(key, {
-        ...context, recordId: outboxRecordId, purpose: "sync-outbox"
-      }, outboxBytes, this.cryptoProvider)
+      encryptRecord(key, { ...context, recordId: revisionRecordId, purpose: "aggregate-revision" }, revisionBytes, this.cryptoProvider),
+      encryptRecord(key, { ...context, recordId: outboxRecordId, purpose: "sync-outbox" }, outboxBytes, this.cryptoProvider)
     ]);
-
     if (signal?.aborted) throw new DOMException("Operation aborted", "AbortError");
     const transaction = this.database.transaction(RECORDS_STORE, "readwrite");
     const abortTransaction = () => {
@@ -128,11 +127,6 @@ export class IndexedDbLocalStore {
     }
   }
 
-  /**
-   * Commits a revision and its outbox item under the active workspace session.
-   * Lock aborts encryption before the transaction or aborts the transaction
-   * itself. The pair is never intentionally committed partially.
-   */
   async commitRevisionAndOutboxWithSession(
     session: WorkspaceKeySession,
     context: CommitContext,
@@ -147,27 +141,15 @@ export class IndexedDbLocalStore {
   async read(recordId: string): Promise<EncryptedRecord | undefined> {
     const transaction = this.database.transaction(RECORDS_STORE, "readonly");
     const completed = transactionDone(transaction);
-    const stored = await requestResult<StoredRecord | undefined>(
-      transaction.objectStore(RECORDS_STORE).get(recordId)
-    );
+    const stored = await requestResult<StoredRecord | undefined>(transaction.objectStore(RECORDS_STORE).get(recordId));
     await completed;
     return stored?.envelope;
   }
 
-  /**
-   * Reads and decrypts one record under the current workspace session.
-   * The encrypted envelope is fetched first; the key is acquired only for
-   * the WebCrypto operation and a lock invalidates any late result.
-   */
-  async readDecryptedWithSession(
-    session: WorkspaceKeySession,
-    context: RecordContext
-  ): Promise<Uint8Array | undefined> {
+  async readDecryptedWithSession(session: WorkspaceKeySession, context: RecordContext): Promise<Uint8Array | undefined> {
     return session.withKey(async (key, signal) => {
       const envelope = await this.read(context.recordId);
-      if (signal.aborted) {
-        throw new DOMException("Operation aborted", "AbortError");
-      }
+      if (signal.aborted) throw new DOMException("Operation aborted", "AbortError");
       if (!envelope) return undefined;
       return decryptRecord(key, context, envelope, this.cryptoProvider);
     });
@@ -176,18 +158,13 @@ export class IndexedDbLocalStore {
   async readAll(): Promise<readonly StoredRecord[]> {
     const transaction = this.database.transaction(RECORDS_STORE, "readonly");
     const completed = transactionDone(transaction);
-    const records = await requestResult<StoredRecord[]>(
-      transaction.objectStore(RECORDS_STORE).getAll()
-    );
+    const records = await requestResult<StoredRecord[]>(transaction.objectStore(RECORDS_STORE).getAll());
     await completed;
     return records;
   }
 
-
   async putKeyEnvelope(envelopeId: string, envelope: WrappedDekEnvelope): Promise<void> {
-    if (typeof envelopeId !== "string" || envelopeId.length === 0 || envelopeId.length > 256) {
-      throw new TypeError("envelopeId is required");
-    }
+    validateEnvelopeId(envelopeId);
     const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readwrite");
     const completed = transactionDone(transaction);
     try {
@@ -199,17 +176,31 @@ export class IndexedDbLocalStore {
     await completed;
   }
 
+  /** Inserts a new envelope without replacing an existing workspace key. */
+  async addKeyEnvelopeIfAbsent(envelopeId: string, envelope: WrappedDekEnvelope): Promise<void> {
+    validateEnvelopeId(envelopeId);
+    const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readwrite");
+    const completed = transactionDone(transaction);
+    try {
+      transaction.objectStore(KEY_ENVELOPES_STORE).add({ envelopeId, envelope } satisfies StoredKeyEnvelope);
+    } catch (error) {
+      transaction.abort();
+      throw error;
+    }
+    await completed;
+  }
+
   async readKeyEnvelope(envelopeId: string): Promise<WrappedDekEnvelope | undefined> {
+    validateEnvelopeId(envelopeId);
     const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readonly");
     const completed = transactionDone(transaction);
-    const stored = await requestResult<StoredKeyEnvelope | undefined>(
-      transaction.objectStore(KEY_ENVELOPES_STORE).get(envelopeId)
-    );
+    const stored = await requestResult<StoredKeyEnvelope | undefined>(transaction.objectStore(KEY_ENVELOPES_STORE).get(envelopeId));
     await completed;
     return stored?.envelope;
   }
 
   async deleteKeyEnvelope(envelopeId: string): Promise<void> {
+    validateEnvelopeId(envelopeId);
     const transaction = this.database.transaction(KEY_ENVELOPES_STORE, "readwrite");
     const completed = transactionDone(transaction);
     transaction.objectStore(KEY_ENVELOPES_STORE).delete(envelopeId);
