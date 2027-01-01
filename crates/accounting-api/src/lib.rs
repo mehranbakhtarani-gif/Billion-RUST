@@ -196,7 +196,7 @@ mod tests {
  #[async_trait]
  impl AccountingReadRepository for EmptyRepository {
   async fn load_chart_of_accounts(&self,_:&AuthenticatedContext)->Result<ChartOfAccounts,RepositoryError> {
-   ChartOfAccounts::new(Vec::new()).map_err(|e|RepositoryError::new("chart",e))
+   ChartOfAccounts::new(Vec::new()).map_err(|e|RepositoryError::new("chart",e.to_string()))
   }
   async fn load_ledger_records(&self,_:&AuthenticatedContext,_:JalaliDate,_:bool)->Result<Vec<LedgerRecord>,RepositoryError> { Ok(Vec::new()) }
  }
