@@ -332,7 +332,8 @@ mod tests {
         let store = SqliteLocalStore::connect("sqlite::memory:").await.unwrap();
         assert_eq!(store.allocate_device_sequence("tenant", "device").await.unwrap(), 1);
         assert_eq!(store.allocate_device_sequence("tenant", "device").await.unwrap(), 2);
-        let draft = item("draft-op", 1, 3).envelope;
+        let mut draft = item("draft-op", 1, 3).envelope;
+        draft.device_sequence = 0;
         store.save_local_draft(&draft).await.unwrap();
         let latest = store.load_latest_aggregate("tenant", "journal", "j-1").await.unwrap().unwrap();
         assert_eq!(latest.revision, 1);
