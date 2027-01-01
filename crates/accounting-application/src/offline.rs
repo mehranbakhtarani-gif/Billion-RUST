@@ -188,6 +188,52 @@ pub trait SyncIngressRepository: Send + Sync {
     ) -> Result<SyncPullPage, crate::ports::RepositoryError>;
 }
 
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DeviceEnrollmentChallenge {
+    pub challenge_id: String,
+    pub tenant_id: String,
+    pub actor_id: String,
+    pub device_id: String,
+    pub nonce: Vec<u8>,
+    pub expires_at_unix: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DeviceEnrollmentRequest {
+    pub challenge_id: String,
+    pub device_id: String,
+    pub label: String,
+    pub signing_public_key: Vec<u8>,
+    pub proof_signature: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EnrolledDevice {
+    pub device_id: String,
+    pub label: String,
+    pub enrolled_at_unix: u64,
+}
+
+#[async_trait]
+pub trait DeviceEnrollmentRepository: Send + Sync {
+    async fn create_challenge(
+        &self,
+        context: &AuthenticatedContext,
+        device_id: &str,
+    ) -> Result<DeviceEnrollmentChallenge, crate::ports::RepositoryError>;
+    async fn complete_enrollment(
+        &self,
+        context: &AuthenticatedContext,
+        request: &DeviceEnrollmentRequest,
+    ) -> Result<EnrolledDevice, crate::ports::RepositoryError>;
+    async fn revoke_device(
+        &self,
+        context: &AuthenticatedContext,
+        device_id: &str,
+    ) -> Result<(), crate::ports::RepositoryError>;
+}
+
 /// Transport-independent sync coordinator. Every result is durably applied before
 /// moving to the next operation/page; retries never delete or rewrite an envelope.
 pub struct SynchronizationService<S, T> {
