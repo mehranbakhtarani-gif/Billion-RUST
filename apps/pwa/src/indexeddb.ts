@@ -1,6 +1,6 @@
 import { decryptRecord, encryptRecord, type EncryptedRecord, type RecordContext } from "./crypto.js";
 import type { WrappedDekEnvelope } from "./key-envelope.js";
-import type { WorkspaceKeySession } from "./key-session.js";
+import type { WorkspaceKeySessionLease } from "./key-session.js";
 
 const DATABASE_VERSION = 2;
 const RECORDS_STORE = "encrypted_records";
@@ -128,7 +128,7 @@ export class IndexedDbLocalStore {
   }
 
   async commitRevisionAndOutboxWithSession(
-    session: WorkspaceKeySession,
+    session: WorkspaceKeySessionLease,
     context: CommitContext,
     revisionBytes: Uint8Array,
     outboxBytes: Uint8Array
