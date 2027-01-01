@@ -47,6 +47,20 @@ pub struct PartyReconciliationRow {
     pub line_count: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlAccountSide { Receivables, Payables }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReconciliationSourceLine {
+    pub journal_id: String,
+    pub document_number: String,
+    pub party_id: Option<String>,
+    pub account_code: String,
+    pub side: ControlAccountSide,
+    pub debit: Money,
+    pub credit: Money,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubsidiaryReconciliationReport {
     pub receivables_control_code: String,
@@ -60,6 +74,9 @@ pub struct SubsidiaryReconciliationReport {
     pub unassigned_payables: Money,
     pub unknown_party_receivables: Money,
     pub unknown_party_payables: Money,
+    pub unknown_parties: Vec<PartyReconciliationRow>,
+    /// Auditable source journal lines contributing to the reconciliation.
+    pub source_lines: Vec<ReconciliationSourceLine>,
     pub expected_net_debit: Money,
     pub subsidiary_net_debit: Money,
     /// Expected GL net debit less the total identified/unassigned subsidiary balance.
@@ -173,6 +190,7 @@ pub fn reconcile_subsidiary_control_accounts(
     let mut party_totals: BTreeMap<String, PartyAccumulator> = BTreeMap::new();
     let mut unassigned = PartyAccumulator::new(zero);
     let mut unknown: BTreeMap<String, PartyAccumulator> = BTreeMap::new();
+    let mut source_lines = Vec::new();
 
     for entry in entries {
         let journal = entry.journal;
@@ -199,6 +217,15 @@ pub fn reconcile_subsidiary_control_accounts(
             let is_receivable = code == ar_code;
             if !is_receivable && code != ap_code { continue; }
             let party_id = line.party_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+            source_lines.push(ReconciliationSourceLine {
+                journal_id: journal.id.clone(),
+                document_number: journal.document_number.clone(),
+                party_id: party_id.map(str::to_owned),
+                account_code: code.to_owned(),
+                side: if is_receivable { ControlAccountSide::Receivables } else { ControlAccountSide::Payables },
+                debit: line.debit,
+                credit: line.credit,
+            });
             let target = match party_id {
                 None => &mut unassigned,
                 Some(id) if known.contains(id) => {
@@ -227,9 +254,17 @@ pub fn reconcile_subsidiary_control_accounts(
 
     let mut unknown_ar = zero;
     let mut unknown_ap = zero;
-    for totals in unknown.values() {
+    let mut unknown_parties = Vec::with_capacity(unknown.len());
+    for (party_id, totals) in unknown {
         unknown_ar = unknown_ar.checked_add(totals.receivables)?;
         unknown_ap = unknown_ap.checked_add(totals.payables)?;
+        unknown_parties.push(PartyReconciliationRow {
+            party_id,
+            receivables_balance: totals.receivables,
+            payables_balance: totals.payables,
+            net_debit_balance: totals.receivables.checked_sub(totals.payables)?,
+            line_count: totals.line_count,
+        });
     }
 
     let expected_net_debit = ar_control.checked_sub(ap_control)?;
@@ -251,6 +286,8 @@ pub fn reconcile_subsidiary_control_accounts(
         unassigned_payables: unassigned.payables,
         unknown_party_receivables: unknown_ar,
         unknown_party_payables: unknown_ap,
+        unknown_parties,
+        source_lines,
         expected_net_debit,
         subsidiary_net_debit,
         difference,
@@ -340,6 +377,8 @@ mod tests {
         ).unwrap();
         assert!(report.is_reconciled);
         assert_eq!(report.unknown_party_receivables.units(), 500);
+        assert_eq!(report.unknown_parties[0].party_id, "stale-party");
+        assert_eq!(report.source_lines[0].document_number, "j1");
         assert!(report.parties.is_empty());
     }
 
