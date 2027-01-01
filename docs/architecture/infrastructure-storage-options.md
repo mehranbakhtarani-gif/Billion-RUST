@@ -1,52 +1,72 @@
-# Infrastructure and Persistence Decision — Selected Direction
+# Infrastructure and Persistence Decision — Local-First Architecture
 
 Last reviewed: 2027-01-01
 
 ## Product operating model
 
-The product is a multi-user, multi-device company accounting system. It requires a central authoritative ledger and supports offline capture of drafts. The server is the sole authority for posting; a disconnected device must never represent a draft as Posted.
+The product is a fully offline-capable, multi-user, multi-device company accounting system. Each enrolled device must support permitted accounting workflows without internet, including durable local journal commits and local reports. The central service synchronizes device operations and remains authoritative for cross-device uniqueness, current permissions, globally exclusive actions and centrally accepted history.
+
+Local commit is not the same as central acceptance. The UI must show pending synchronization and conflicts clearly. Offline work must never be silently discarded or represented as centrally accepted before server acknowledgment.
 
 ## Legacy evidence from Hesab2
 
-The existing application does not have one simple persistence mechanism:
-
-- Browser application state is stored through `localStorage` keys and mirrored/recovered through IndexedDB. The vault uses an IndexedDB database named `billion_hesab_vault_v1`.
-- Synchronization has a separate IndexedDB database (`billion_hesab_sync_v1`) with records, an operation outbox and metadata.
-- Sync operations use per-field Hybrid Logical Clock metadata, deterministic merge ordering and soft deletes. Optional paths include local-folder backup, Supabase sync and peer-to-peer sync.
-- A server path also exists: Express, Firebase/local-session authentication and PostgreSQL accessed through Drizzle. Its current schema includes workspace collections stored as JSONB, sync operations, invitations and backups.
-- The legacy system therefore combines local-first browser storage, optional device sync and a server-side workspace store. These are behavioral references, not an instruction to copy the old persistence design.
+The existing application uses browser localStorage and IndexedDB vaults, a separate IndexedDB sync database with records/outbox/metadata, per-field Hybrid Logical Clock metadata, deterministic merge ordering, soft deletes, optional local-folder backup, Supabase sync and peer-to-peer sync. A server path also exists using Express, Firebase/local-session authentication and PostgreSQL via Drizzle. These are behavioral references only; old permissive Supabase RLS policies must not be copied.
 
 ## Selected architecture
 
-- PostgreSQL is the source of truth for posted journals, chart of accounts, fiscal periods, permissions, document numbering and audit events.
-- A Rust backend owns Application orchestration, Domain validation and database transaction boundaries.
-- The HTTP adapter is Axum, running on Tokio.
-- SQLx is the selected asynchronous PostgreSQL access layer, using explicit SQL and versioned SQL migrations.
-- The browser UI may use IndexedDB as a local cache and outbox for offline drafts and sync metadata. IndexedDB is not authoritative for posted accounting records.
-- Application ports are runtime-agnostic async contracts. `async-trait` is used where object-safe async transaction ports are required; Application does not depend on Tokio, Axum or SQLx.
+- Rust Domain is shared by local and server execution paths and owns accounting invariants and calculations.
+- Application use cases are transport-independent. Local commands use local repositories/transactions; synchronization uses explicit push/pull ports.
+- SQLite is the preferred candidate for the durable per-device accounting store. Its transactional behavior, recovery, backup, locking, encryption and packaging must be validated before production selection.
+- IndexedDB may be used as a browser cache/outbox adapter, but must not be the only durability layer for high-value accounting data until browser eviction, quota and recovery behavior are proven.
+- A desktop-capable client (Tauri + replaceable web UI + Rust core + SQLite) is recommended for stronger offline durability. A PWA may be an additional client.
+- PostgreSQL remains the central service store for accepted synchronized operations, tenant membership/permissions, cross-device uniqueness, global numbering and audit/reconciliation records.
+- Axum/Tokio provide the server HTTP adapter; SQLx provides explicit asynchronous PostgreSQL access and versioned migrations.
+- No application layer may assume that the network is available for local accounting workflows.
 
-## Accounting and synchronization invariants
+## Local commit and outbox invariants
 
-- A journal may be created or edited offline as a local draft, with a client-generated stable identifier and local status distinct from server posting status.
-- A draft sync request is idempotent. Retries must not create duplicate server drafts or duplicate postings.
-- Server posting re-loads and locks the authoritative journal, chart and fiscal period inside one PostgreSQL transaction; it re-runs Domain validation before posting.
-- The posting transaction must atomically persist the posted journal, ledger effects, document-number reservation, audit event and idempotency result. If any step fails, all changes roll back.
-- Concurrent edits use explicit version checks and conflict responses. Posted journals are immutable; corrections use separately authorized reversal/correction workflows.
-- A device must not merge or overwrite a posted server journal through generic field-level conflict resolution.
-- Offline drafts remain visibly pending until the server confirms the relevant operation. Conflict and permission failures must be surfaced, not silently discarded.
-- Tenant/workspace scope is derived from authenticated server identity and enforced in every repository query and mutation. Client-supplied tenant IDs or roles are not authorization evidence.
-- The old Supabase sync SQL contains permissive RLS policies with unconditional `using (true)` / `with check (true)` rules. Those policies must not be copied.
+- A local journal can be validated and committed offline using the same Rust Domain rules as the server against the device's locally available chart, period data and offline authorization grant.
+- The local transaction writes the immutable journal revision and corresponding outbox operation atomically.
+- Every device has a stable device ID. Operation and aggregate IDs are globally unique UUIDs; per-device sequence numbers provide local ordering only.
+- The outbox is durable, resumable and idempotent. It never stores bearer/refresh tokens.
+- A local commit remains locally_committed_pending_sync until the server confirms acceptance.
+- Reports calculated offline show a data watermark, pending operation count and conflict status.
+
+## Synchronization and accounting integrity
+
+- Push uses immutable operation envelopes, schema versions, payload hashes, dependency ordering and stable idempotency keys.
+- Pull uses a durable server cursor. Apply a page locally and advance the cursor in the same local transaction.
+- Server acceptance authenticates the user/device, rechecks current tenant membership and permission, validates the operation and reruns Domain invariants against authoritative state.
+- Repeated delivery of the same operation ID and payload returns the same result. Reuse with a different payload is a conflict.
+- Never use last-write-wins for journals. Conflicting local revisions are preserved and routed to explicit resolution.
+- Centrally accepted journals are immutable; corrections require reversal/correction entries.
+- Technical identifiers are UUIDs. Human-facing document numbers are provisional offline unless the server has preallocated a unique tenant/device range.
+- Global operations such as final period close, final approval or shared-resource consumption require connectivity or a separately designed bounded server-issued capability.
+- Local validation cannot know about remote period closure, permission revocation or duplicate activity while disconnected. Server revalidation may therefore return a durable conflict/rejection; local records are retained.
+
+## Identity, authorization and device security
+
+OIDC sign-in normally requires connectivity. An already enrolled device may unlock locally using a server-signed offline grant bound to device, tenant, user, permission scope and expiry. The grant defines allowed offline commands and data scope; it contains no access/refresh token. Expired grants fail closed for protected mutations. Revocation is enforced on reconnect, since a disconnected device cannot receive remote revocation immediately.
+
+Local databases and backups must be encrypted at rest. Keys should use OS-protected keystores where available. Shared devices must isolate users and tenants. Device enrollment, key recovery, remote revocation, logout cleanup and retention require a threat-model review.
 
 ## Technology rationale and alternatives
 
-- Axum + Tokio + SQLx is selected for an asynchronous Rust HTTP service, native async database access, explicit SQL, and clear transaction control.
-- SQLx is preferred over a generic JSONB-only workspace store for core accounting tables: relational constraints, unique indexes, foreign keys, row locks and explicit migrations are required for ledger integrity.
-- A separate offline outbox is preferred over multi-master merging of posted accounting data. Accounting posting is a server-authoritative command, not a last-write-wins synchronization event.
-- Authentication provider remains undecided. The current Hesab2 Firebase/local-session implementation is evidence only; it is not automatically carried forward.
-- Hosting, backup/recovery targets, encryption/key management and deployment topology remain to be designed before production deployment.
+- Rust is suitable for shared deterministic Domain logic, sync envelope validation and reconciliation.
+- PostgreSQL is suitable for the central multi-user ledger and cross-device constraints.
+- SQLite is preferred over IndexedDB as the durable local accounting store candidate because of transactional durability and predictable local database behavior; validate platform encryption and backup semantics.
+- IndexedDB remains useful for browser offline caching, but browser storage can be cleared or evicted.
+- Multi-master last-write-wins replication is rejected because it can silently corrupt accounting history and cannot enforce global accounting invariants.
+- Draft-only offline capture is rejected because it does not meet the product requirement.
 
-## Async Application port migration
+## Operational decisions still open
 
-Application read, authorization and transaction ports and their use cases now use async contracts. The posting command explicitly begins a transaction, commits only after validation and persistence succeed, and explicitly rolls back on command errors. The Infrastructure adapter must implement the same contract with a real PostgreSQL transaction and keep the journal lock through commit.
+- Device enrollment and device identity lifecycle.
+- Offline grant duration, renewal, revocation and allowed permission set.
+- SQLite encryption implementation and recovery/key-loss policy.
+- Legal/business document numbering while offline.
+- Conflict resolution ownership, escalation and audit requirements.
+- Local data retention, backup, restore, remote wipe and shared-device behavior.
+- Whether all target devices require desktop, mobile, browser PWA or a combination.
 
-No PostgreSQL adapter, API server, browser sync implementation or runtime seed data has been introduced yet.
+No runtime sample/demo accounting data is permitted.
