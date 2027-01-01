@@ -175,12 +175,12 @@ async fn has_posting_permission(
     actor: Uuid,
 ) -> Result<bool, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT EXISTS (SELECT 1 FROM tenant_memberships m \
+        "SELECT m.user_id FROM tenant_memberships m \
          JOIN tenant_role_permissions p ON p.tenant_id = m.tenant_id AND p.role_id = m.role_id \
          WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
-         AND p.permission_key = 'journal.post') AS allowed"
-    ).bind(tenant).bind(actor).fetch_one(&mut **tx).await?;
-    row.try_get("allowed")
+         AND p.permission_key = 'journal.post' FOR SHARE OF m, p"
+    ).bind(tenant).bind(actor).fetch_optional(&mut **tx).await?;
+    Ok(row.is_some())
 }
 
 #[async_trait]
