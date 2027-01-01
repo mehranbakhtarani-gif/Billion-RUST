@@ -256,6 +256,17 @@ pub trait DeviceEnrollmentRepository: Send + Sync {
     ) -> Result<(), crate::ports::RepositoryError>;
 }
 
+
+pub trait LocalPayloadProtector: Send + Sync {
+    fn protect(
+        &self, tenant_id: &str, device_id: &str, operation_id: &str, plaintext: &[u8],
+    ) -> Result<Vec<u8>, String>;
+}
+
+pub trait LocalOperationSigner: Send + Sync {
+    fn sign(&self, operation: &mut LocalOperationEnvelope) -> Result<(), String>;
+}
+
 /// Transport-independent sync coordinator. Every result is durably applied before
 /// moving to the next operation/page; retries never delete or rewrite an envelope.
 pub struct SynchronizationService<S, T> {
