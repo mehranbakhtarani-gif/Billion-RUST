@@ -15,8 +15,8 @@ impl JalaliDate{
   let d=p.next().ok_or(DateError::InvalidFormat)?.parse().map_err(|_|DateError::InvalidFormat)?;
   if p.next().is_some(){return Err(DateError::InvalidFormat)}Self::new(y,m,d)
  }
- /// Anchored to the existing test fixture (1403 leap, 1404 common); calendar conformance remains open.
- pub fn is_leap_year(y:u16)->bool{matches!((y as i32-1403).rem_euclid(33),0|4|8|12|16|21|25|29)}
+ /// Birashk-style 33-year solar Hijri cycle used by the legacy domain primitive.
+ pub fn is_leap_year(y:u16)->bool{matches!(y%33,1|5|9|13|17|22|26|30)}
  pub fn days_in_month(y:u16,m:u8)->u8{match m{1..=6=>31,7..=11=>30,12=>if Self::is_leap_year(y){30}else{29},_=>0}}
  pub fn format(self)->String{format!("{:04}/{:02}/{:02}",self.year,self.month,self.day)}
 }
