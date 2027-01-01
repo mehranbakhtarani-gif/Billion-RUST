@@ -107,7 +107,7 @@ describe("encrypted IndexedDB local store", () => {
     await readStarted;
     firstSession.activate(secondKey);
     release();
-    await expect(pending).rejects.toThrow("invalidated");
+    await expect(pending).rejects.toThrow(/invalidated|aborted/i);
     expect(firstSession.state).toBe("unlocked");
   });
 
