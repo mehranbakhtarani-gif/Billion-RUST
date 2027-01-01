@@ -64,11 +64,15 @@ function equalBytes(left: Uint8Array | ArrayBuffer, right: Uint8Array | ArrayBuf
 }
 
 function equalKeyEnvelopes(left: WrappedDekEnvelope, right: WrappedDekEnvelope): boolean {
-  return left.version === right.version && left.kdf === right.kdf &&
+  const commonEqual = left.version === right.version && left.kdf === right.kdf &&
     left.memoryKiB === right.memoryKiB && left.iterations === right.iterations &&
     left.parallelism === right.parallelism &&
     equalBytes(left.salt, right.salt) && equalBytes(left.nonce, right.nonce) &&
     equalBytes(left.ciphertext, right.ciphertext);
+  if (!commonEqual) return false;
+  if (left.version === 1 || right.version === 1) return left.version === 1 && right.version === 1;
+  return left.generation.generationId === right.generation.generationId &&
+    equalBytes(left.generation.noncePrefix, right.generation.noncePrefix);
 }
 
 function validateEnvelopeId(envelopeId: string): void {
