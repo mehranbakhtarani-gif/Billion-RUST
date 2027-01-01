@@ -7,6 +7,7 @@ pub mod financial_queries;
 pub mod party_queries;
 pub mod commands;
 pub mod offline_authorization;
+#[rustfmt::skip]
 pub mod offline;
 
 pub use context::{AuthenticatedContext, ContextError};
