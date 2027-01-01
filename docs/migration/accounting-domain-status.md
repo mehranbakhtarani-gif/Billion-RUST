@@ -26,8 +26,8 @@ Last updated: 2027-01-01
 | Journal posting idempotency | Implemented; CI passed on prior slice | Required key, versioned SHA-256 fingerprint, transactional claim/response persistence, exact replay and key-reuse conflict; concurrent-request integration test included |
 | Presentation implementation | Not started | UI specification and screen/component inventory precede implementation |
 
-| Local-first Application contracts | Implemented; CI pending | Durable local draft/commit states, immutable operation envelopes, tenant/actor/device scoping, resumable push/pull contracts, and grant-gated sync coordinator |
-| SQLite offline persistence | Initial adapter implemented; CI pending | WAL-backed local revisions, atomic local aggregate + outbox commit, idempotent operation replay, draft persistence, device sequence allocation, pull cursor transaction, and conflict-preserving revision history |
+| Local-first Application contracts | Implemented; CI pending | Domain-validated offline journal commit, durable local draft/commit states, immutable signed operation envelopes, tenant/actor/device scoping, resumable push/pull contracts and grant-gated sync coordinator |
+| SQLite offline persistence | Initial adapter implemented; CI pending | WAL-backed local revisions, atomic local aggregate + outbox commit, idempotent operation replay, draft persistence/read, device sequence allocation, pull cursor transaction and conflict-preserving revision history; end-to-end offline journal test added |
 | Local payload encryption | Implemented; CI pending | AES-256-GCM authenticated payload encryption bound to tenant/device/operation; Argon2id per-device wrapping for tenant workspace DEK; no fallback cipher |
 | Offline authorization verifier | Implemented; CI pending | Ed25519 signed grant verification, exact tenant/actor/device binding, command/permission/data-scope claims and expiry checks |
 | Central device/sync API | Initial implementation; CI pending | OIDC-protected device enrollment challenge/proof/revocation, Ed25519-signed operation ingress, idempotent PostgreSQL inbox, pending-validation responses and accepted-only cursor pull |
