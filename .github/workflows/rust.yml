@@ -13,3 +13,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo fmt --all
       - run: cargo test --workspace --all-targets
+      - run: cargo clippy --workspace --all-targets -- -D warnings
