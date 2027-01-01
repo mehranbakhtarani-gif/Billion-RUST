@@ -8,6 +8,7 @@ import {
 import { WorkspaceKeyLifecycle } from "./key-lifecycle.js";
 import { WorkspaceKeySession, type WorkspaceKeySessionLease, type WorkspaceKeySessionState } from "./key-session.js";
 import type { KeyEnvelopeContext } from "./key-envelope.js";
+import type { KdfKeyDeriver } from "./key-vault.js";
 
 export interface WorkspacePwaRuntimeOptions {
   /** Browser-local database name; do not encode tenant or user secrets in it. */
@@ -15,6 +16,7 @@ export interface WorkspacePwaRuntimeOptions {
   /** Stable opaque identifier shared by tabs for the same workspace lock channel. */
   readonly opaqueWorkspaceChannelId: string;
   readonly cryptoProvider?: Crypto;
+  /** Factory, not a long-lived Worker: each derivation gets an isolated Worker lifetime. */
   readonly createKdfWorkerClient?: () => KdfWorkerClient;
   readonly createLockChannel?: (name: string) => WorkspaceLockChannel;
 }
@@ -32,7 +34,8 @@ export interface WorkspacePwaRuntime {
 
 /**
  * Browser composition root for the encrypted local-store/key subsystem.
- * It deliberately does not pretend to be the not-yet-built UI/auth application.
+ * A fresh KDF Worker is scoped to one derivation and always closed afterward.
+ * This avoids reusing a Worker after a terminal protocol/runtime fault.
  */
 export async function createWorkspacePwaRuntime(
   options: WorkspacePwaRuntimeOptions
@@ -42,12 +45,21 @@ export async function createWorkspacePwaRuntime(
 
   const cryptoProvider = options.cryptoProvider ?? globalThis.crypto;
   const store = await IndexedDbLocalStore.open(options.databaseName, cryptoProvider);
-  let kdf: KdfWorkerClient | undefined;
   let coordinator: ReturnType<typeof createWorkspaceKeyTabCoordinator> | undefined;
   const session = new WorkspaceKeySession();
+  const createWorker = options.createKdfWorkerClient ?? createDefaultKdfWorkerClient;
+  const kdf: KdfKeyDeriver = {
+    async deriveKey(passphrase, salt) {
+      const client = createWorker();
+      try {
+        return await client.deriveKey(passphrase, salt);
+      } finally {
+        client.close();
+      }
+    }
+  };
 
   try {
-    kdf = (options.createKdfWorkerClient ?? createDefaultKdfWorkerClient)();
     let lifecycle: WorkspaceKeyLifecycle | undefined;
     const invalidateLifecycle = () => lifecycle?.invalidatePendingOperations();
     coordinator = options.createLockChannel
@@ -66,11 +78,11 @@ export async function createWorkspacePwaRuntime(
       get state() { return session.state; },
       async createAndActivate(passphrase, context) {
         assertActive();
-        await lifecycle!.createAndActivate(passphrase, context, kdf!, cryptoProvider);
+        await lifecycle!.createAndActivate(passphrase, context, kdf, cryptoProvider);
       },
       async unlockFromStore(passphrase, context) {
         assertActive();
-        await lifecycle!.unlockFromStore(passphrase, context, kdf!, cryptoProvider);
+        await lifecycle!.unlockFromStore(passphrase, context, kdf, cryptoProvider);
       },
       lock() {
         assertActive();
@@ -80,17 +92,15 @@ export async function createWorkspacePwaRuntime(
         if (disposed) return;
         disposed = true;
         try {
-          lifecycle.lock();
+          lifecycle!.lock();
         } finally {
           coordinator!.dispose();
-          kdf!.close();
           store.close();
         }
       }
     };
   } catch (error) {
     coordinator?.dispose();
-    kdf?.close();
     store.close();
     throw error;
   }
