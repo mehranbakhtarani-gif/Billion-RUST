@@ -553,3 +553,13 @@
 - [ ] تست tab suspend/crash و تضمین‌های محدودیت تحویل BroadcastChannel؛ تست حاضر فقط تب‌های فعال و same-origin را پوشش می‌دهد.
 - [ ] اتصال به logout، تغییر tenant/workspace و bootstrap برنامهٔ میزبان پس از ایجاد واقعی آن‌ها.
 - UI محصول تغییری ندارد؛ harness فقط ابزار تست است و `ui-spec/PRESENTATION.md` بدون تغییر می‌ماند.
+
+
+## 33. Fail-closed کردن KDF Worker پس از خطای runtime یا پروتکل — در انتظار CI
+
+- [x] خطای runtime، خطای deserialize پیام و پاسخ malformed را terminal در نظر بگیر؛ Worker معیوب terminate و listenerها حذف می‌شوند.
+- [x] تمام درخواست‌های در انتظار با خطای مشخص reject می‌شوند و درخواست‌های بعدی پیش از dispatch رد می‌شوند.
+- [x] تست‌های واحد برای runtime failure، messageerror، پاسخ نامعتبر، terminate و عدم dispatch مجدد اضافه شد.
+- [ ] اجرای PWA و Rust CI روی commit جدید و بررسی نتیجهٔ واقعی.
+- [ ] بررسی رفتار retry در سطح runtime: ایجاد Worker جدید فقط از composition root و پس از پاک‌سازی درخواست قبلی مجاز باشد.
+- این تغییر زیرساختی است و UI محصول را تغییر نمی‌دهد؛ `ui-spec/PRESENTATION.md` دست‌نخورده باقی می‌ماند.
