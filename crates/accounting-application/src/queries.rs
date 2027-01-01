@@ -17,7 +17,7 @@ pub enum ApplicationError { Repository(RepositoryError), InvalidRequest(LedgerEr
 impl From<RepositoryError> for ApplicationError { fn from(value: RepositoryError) -> Self { Self::Repository(value) } }
 
 /// Read-only query use cases. This service is independent of database, transport and UI.
-pub struct AccountingQueries<R> { repository: R }
+pub struct AccountingQueries<R> { pub(crate) repository: R }
 impl<R: AccountingReadRepository> AccountingQueries<R> {
     pub fn new(repository: R) -> Self { Self { repository } }
 
