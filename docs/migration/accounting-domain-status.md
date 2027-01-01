@@ -40,7 +40,7 @@ Last updated: 2027-01-01
 - `AccountingReadRepository`, `PartyDirectoryReadRepository`, `JournalPostingAuthorizer`, `JournalPostingTransaction` and `AccountingUnitOfWork` now expose asynchronous contracts.
 - Trial-balance, financial-statement, party-attribution and journal-posting use cases await those ports without depending on Tokio, Axum or SQLx.
 - Posting now explicitly begins a transaction, validates and writes within it, commits on success and rolls back on command errors.
-- The Infrastructure adapter must implement rollback-on-drop as a final safety net, plus explicit commit/rollback, row locking and authoritative reads inside the transaction.
+- The Infrastructure adapter implements rollback-on-drop as a final safety net, explicit commit/rollback, transaction-scoped advisory locks and authoritative reads inside the transaction.
 - Application test fixtures remain isolated in `#[cfg(test)]`; no runtime or seed business records were added.
 
 ## PostgreSQL adapter slice
@@ -56,7 +56,7 @@ Last updated: 2027-01-01
 - `JournalCommands::post_draft` accepts authenticated context, journal ID and a required idempotency key; it does not accept UI-supplied permissions or account/fiscal-period snapshots.
 - The key is scoped by tenant, actor and versioned operation in PostgreSQL. Same-request retries replay the persisted `JournalPostingResultDto`; key reuse for another journal returns a conflict. The key claim, posted state, audit event and response are committed atomically.
 - A required `JournalPostingAuthorizer` port checks the actor's posting permission.
-- The transaction must lock/re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
+- The transaction must acquire the documented advisory locks and re-read the journal, chart of accounts and fiscal period; Domain `validate_for_posting` enforces account, balance, currency/scale, party-dimension and period-lock rules before status changes to Posted.
 - Duplicate posting is rejected. Invalid journals, authorization failures and persistence errors must not commit partial changes.
 - Actor/timestamp audit is now written by the PostgreSQL adapter in the posting transaction. Approval workflow, draft creation/editing, reversal and period-close commands remain open work.
 
