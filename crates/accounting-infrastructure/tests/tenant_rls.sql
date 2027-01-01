@@ -365,7 +365,7 @@ GRANT CONNECT ON DATABASE billion_rust_test TO billion_sync_validator_test;
 GRANT USAGE ON SCHEMA public TO billion_sync_validator_test;
 GRANT SELECT ON sync_operations, tenant_devices, tenant_memberships, tenant_roles,
     tenant_role_permissions, tenants, accounts, parties, fiscal_periods, tenant_data_keys,
-    sync_validation_jobs, journal_entries TO billion_sync_validator_test;
+    sync_validation_jobs, sync_operation_decisions, journal_entries TO billion_sync_validator_test;
 GRANT UPDATE (state, available_at, lease_owner, lease_expires_at, attempts, last_error_code, updated_at)
     ON sync_validation_jobs TO billion_sync_validator_test;
 GRANT INSERT ON sync_operation_decisions, journal_entries, journal_lines, audit_events TO billion_sync_validator_test;
