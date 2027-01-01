@@ -1,0 +1,155 @@
+//! KMS/HSM boundary for server-side offline payload validation.
+//!
+//! This module intentionally defines a provider port, not a fake cloud KMS.
+//! Deployment must supply a concrete workload-identity-backed implementation.
+use aes_gcm::{aead::{Aead, Payload}, Aes256Gcm, KeyInit, Nonce};
+use async_trait::async_trait;
+use zeroize::Zeroizing;
+
+use accounting_application::{
+    PayloadDecryptionError, TenantPayloadDecryptor,
+};
+
+const FORMAT_V2: u8 = 2;
+const NONCE_LEN: usize = 12;
+const TAG_LEN: usize = 16;
+const MAX_KEY_ID_LEN: usize = 128;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TenantKeyUnwrapError {
+    KeyNotFound,
+    ProviderUnavailable,
+    AccessDenied,
+}
+
+/// Implement with a KMS/HSM workload identity. The implementation must scope
+/// unwrap permission to the validation worker and tenant key metadata, audit
+/// every unwrap, and return a zeroizing key buffer.
+#[async_trait]
+pub trait TenantDataKeyUnwrapper: Send + Sync {
+    async fn unwrap_tenant_data_key(
+        &self,
+        tenant_id: &str,
+        key_id: &str,
+    ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError>;
+}
+
+pub struct KmsBackedTenantPayloadDecryptor<K> {
+    keys: K,
+}
+
+impl<K> KmsBackedTenantPayloadDecryptor<K> {
+    pub fn new(keys: K) -> Self { Self { keys } }
+}
+
+#[async_trait]
+impl<K> TenantPayloadDecryptor for KmsBackedTenantPayloadDecryptor<K>
+where
+    K: TenantDataKeyUnwrapper,
+{
+    async fn decrypt(
+        &self,
+        tenant_id: &str,
+        device_id: &str,
+        operation_id: &str,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, PayloadDecryptionError> {
+        let (key_id, nonce, encrypted) = parse_envelope(ciphertext)?;
+        let key = self.keys.unwrap_tenant_data_key(tenant_id, key_id).await
+            .map_err(|error| match error {
+                TenantKeyUnwrapError::KeyNotFound => PayloadDecryptionError::KeyUnavailable,
+                TenantKeyUnwrapError::ProviderUnavailable | TenantKeyUnwrapError::AccessDenied =>
+                    PayloadDecryptionError::ProviderUnavailable,
+            })?;
+        let cipher = Aes256Gcm::new_from_slice(key.as_ref())
+            .map_err(|_| PayloadDecryptionError::ProviderUnavailable)?;
+        let aad = associated_data(tenant_id, device_id, operation_id);
+        cipher.decrypt(
+            Nonce::from_slice(nonce),
+            Payload { msg: encrypted, aad: &aad },
+        ).map_err(|_| PayloadDecryptionError::AuthenticationFailed)
+    }
+}
+
+fn parse_envelope(bytes: &[u8]) -> Result<(&str, &[u8], &[u8]), PayloadDecryptionError> {
+    if bytes.len() < 3 + 1 + NONCE_LEN + TAG_LEN || bytes[0] != FORMAT_V2 {
+        return Err(PayloadDecryptionError::InvalidEnvelope);
+    }
+    let key_id_len = u16::from_be_bytes([bytes[1], bytes[2]]) as usize;
+    if key_id_len == 0 || key_id_len > MAX_KEY_ID_LEN {
+        return Err(PayloadDecryptionError::InvalidEnvelope);
+    }
+    let nonce_start = 3usize.checked_add(key_id_len)
+        .ok_or(PayloadDecryptionError::InvalidEnvelope)?;
+    let cipher_start = nonce_start.checked_add(NONCE_LEN)
+        .ok_or(PayloadDecryptionError::InvalidEnvelope)?;
+    if bytes.len() < cipher_start + TAG_LEN {
+        return Err(PayloadDecryptionError::InvalidEnvelope);
+    }
+    let key_id = std::str::from_utf8(&bytes[3..nonce_start])
+        .map_err(|_| PayloadDecryptionError::InvalidEnvelope)?;
+    if !key_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')) {
+        return Err(PayloadDecryptionError::InvalidEnvelope);
+    }
+    Ok((key_id, &bytes[nonce_start..cipher_start], &bytes[cipher_start..]))
+}
+
+fn associated_data(tenant: &str, device: &str, operation: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(tenant.len() + device.len() + operation.len() + 2);
+    out.extend_from_slice(tenant.as_bytes());
+    out.push(0);
+    out.extend_from_slice(device.as_bytes());
+    out.push(0);
+    out.extend_from_slice(operation.as_bytes());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aes_gcm::aead::Aead;
+    use rand_core::{OsRng, RngCore};
+
+    struct TestKeys;
+    #[async_trait]
+    impl TenantDataKeyUnwrapper for TestKeys {
+        async fn unwrap_tenant_data_key(
+            &self, _: &str, key_id: &str,
+        ) -> Result<Zeroizing<[u8; 32]>, TenantKeyUnwrapError> {
+            if key_id != "test-tenant-key" { return Err(TenantKeyUnwrapError::KeyNotFound); }
+            Ok(Zeroizing::new([7u8; 32]))
+        }
+    }
+
+    fn envelope(tenant: &str, device: &str, operation: &str, plaintext: &[u8]) -> Vec<u8> {
+        let cipher = Aes256Gcm::new_from_slice(&[7u8; 32]).unwrap();
+        let mut nonce = [0u8; NONCE_LEN];
+        OsRng.fill_bytes(&mut nonce);
+        let aad = associated_data(tenant, device, operation);
+        let encrypted = cipher.encrypt(Nonce::from_slice(&nonce), Payload { msg: plaintext, aad: &aad }).unwrap();
+        let key_id = b"test-tenant-key";
+        let mut out = vec![FORMAT_V2];
+        out.extend_from_slice(&(key_id.len() as u16).to_be_bytes());
+        out.extend_from_slice(key_id);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&encrypted);
+        out
+    }
+
+    #[tokio::test]
+    async fn unwraps_only_the_named_tenant_key_and_authenticates_context() {
+        let decryptor = KmsBackedTenantPayloadDecryptor::new(TestKeys);
+        let encrypted = envelope("tenant-a", "device-a", "op-a", b"journal");
+        assert_eq!(decryptor.decrypt("tenant-a", "device-a", "op-a", &encrypted).await.unwrap(), b"journal");
+        assert_eq!(decryptor.decrypt("tenant-b", "device-a", "op-a", &encrypted).await, Err(PayloadDecryptionError::AuthenticationFailed));
+        let mut corrupt = encrypted.clone();
+        *corrupt.last_mut().unwrap() ^= 1;
+        assert_eq!(decryptor.decrypt("tenant-a", "device-a", "op-a", &corrupt).await, Err(PayloadDecryptionError::AuthenticationFailed));
+    }
+
+    #[tokio::test]
+    async fn rejects_legacy_or_malformed_envelopes_fail_closed() {
+        let decryptor = KmsBackedTenantPayloadDecryptor::new(TestKeys);
+        assert_eq!(decryptor.decrypt("tenant", "device", "op", &[1, 0, 0]).await, Err(PayloadDecryptionError::InvalidEnvelope));
+    }
+}
