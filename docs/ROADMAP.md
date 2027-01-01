@@ -5,7 +5,7 @@
 - آخرین بازبینی: 2027-01-01
 - مخزن: `mehranbakhtarani-gif/Billion-RUST`
 - شاخه کاری بررسی‌شده: `feat/accounting-domain-kernel`
-- HEAD هنگام ثبت این نسخه: `973779ffa1e59b7ed11a886debedb97ca121153e`
+- HEAD هنگام ثبت این نسخه: `8f2a9dd836714a4ce967ca2e756b859e38c064f7`
 - PR کاری: [#1 — Draft](https://github.com/mehranbakhtarani-gif/Billion-RUST/pull/1)
 - شاخه `main`: **نباید در این فرایند مستقیماً تغییر کند.**
 - مخزن Hesab2: مرجع کشف قابلیت‌ها و رفتارهاست؛ نه الگوی اجباری کد یا معماری مقصد.
@@ -205,8 +205,8 @@
 
 ## 11. کیفیت، امنیت و آماده‌سازی انتشار
 
-- [x] CI فعلی روی HEAD ثبت‌شده موفق است: [Run 53105070724](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105070724) و [Run 53105066447](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105066447).
-- [x] خطاهای Clippy ثبت‌شده در commitهای میانی اصلاح شده و CI روی HEAD فعلی موفق گزارش شده است.
+- [ ] CI مربوط به HEAD فعلی `8f2a9dd836714a4ce967ca2e756b859e38c064f7` در حال اجراست؛ نتیجه نهایی هنوز تأیید نشده است. آخرین CI موفق قبلی مربوط به HEAD `973779ffa1e59b7ed11a886debedb97ca121153e` است: [Run 53105070724](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105070724) و [Run 53105066447](https://github.com/mehranbakhtarani-gif/Billion-RUST/actions/runs/53105066447).
+- [x] خطاهای Clippy ثبت‌شده در commitهای میانی اصلاح شده‌اند؛ اجرای Clippy برای HEAD جدید هنوز در CI در انتظار نتیجه است.
 - [ ] افزودن coverage هدفمند برای تمام قواعد Domain و مسیرهای حساس.
 - [ ] افزودن تست end-to-end از API تا PostgreSQL با role محدود برای تمام commandها.
 - [ ] افزودن تست end-to-end آفلاین از ثبت محلی تا پذیرش مرکزی و pull نتیجه.
