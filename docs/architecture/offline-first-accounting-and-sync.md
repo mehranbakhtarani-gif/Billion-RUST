@@ -175,7 +175,7 @@ Still required before these three layers can be declared complete:
 - A concrete KMS/HSM provider adapter using workload identity, tenant-key metadata provisioning, key-delivery endpoint, rotation/re-encryption workflow, recovery and key revocation operations. The current decryptor is a provider-neutral adapter, not a production cloud KMS connection.
 - A separately deployed and supervised validation worker executable, tenant scheduling, lease renewal, dead-letter handling, operational metrics and alerts. Durable bounded exponential retry scheduling is implemented in the job repository, but no worker process is yet wired into the running server/deployment.
 - The current PostgreSQL acceptance adapter deliberately accepts only the first aggregate revision. Subsequent revisions return conflict until an explicit, audited draft-revision update protocol and full revision history are implemented. Dependency cycles and missing-dependency expiry also need handling.
-- Production offline-grant issuance/renewal, trusted anti-clock-rollback time, device key recovery and platform secure-keystore integration.
+- Offline-grant renewal/revocation, trusted anti-clock-rollback time, device key recovery and platform secure-keystore integration. Initial issuance endpoint and server-side audit are implemented; production signing-key custody/rotation still require deployment work.
 - Encrypted backup/restore, browser IndexedDB adapter, P2P/WebRTC, local-folder, Supabase/cloud adapters, three-device mesh/relay, peer ACKs and their full multi-device acceptance tests.
 - Full crash-recovery, prolonged-offline, device-loss, authorization-expiry, replay/tamper, cross-tenant isolation, key-rotation and multi-device concurrency test coverage.
 
