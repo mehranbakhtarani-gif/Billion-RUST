@@ -6,3 +6,10 @@ export {
 export {
   IndexedDbLocalStore, type CommitContext, type CommitResult
 } from "./indexeddb.js";
+
+export { KdfWorkerClient } from "./kdf-worker-client.js";
+export {
+  isKdfWorkerResponse,
+  type KdfDeriveRequest,
+  type KdfWorkerResponse
+} from "./kdf-worker-protocol.js";
