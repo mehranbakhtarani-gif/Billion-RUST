@@ -99,7 +99,6 @@ fn valid_envelope(e: &LocalOperationEnvelope) -> bool {
         && !e.aggregate_id.trim().is_empty()
         && e.aggregate_revision > 0
         && e.aggregate_revision <= i64::MAX as u64
-        && e.device_sequence > 0
         && e.device_sequence <= i64::MAX as u64
         && e.schema_version > 0
         && !e.encrypted_payload.is_empty()
@@ -163,7 +162,7 @@ impl LocalAccountingStore for SqliteLocalStore {
 
     async fn commit_local_operation(&self, item: &LocalOutboxItem) -> Result<(), LocalStoreError> {
         let e = &item.envelope;
-        if !valid_envelope(e) || item.state != LocalCommitState::CommittedPendingSync {
+        if !valid_envelope(e) || e.device_sequence == 0 || item.state != LocalCommitState::CommittedPendingSync {
             return Err(LocalStoreError::InvalidEnvelope);
         }
         let envelope_json = serde_json::to_string(item).map_err(|_| LocalStoreError::CorruptData)?;
