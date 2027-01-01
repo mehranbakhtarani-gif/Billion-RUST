@@ -64,9 +64,4 @@ CREATE POLICY sync_validation_jobs_isolation ON sync_validation_jobs
  USING (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid)
  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', TRUE), '')::uuid);
 
--- API runtime may enqueue only a fresh pending job for a just-ingested receipt.
--- It cannot lease, retry, complete or inspect validation work.
-GRANT INSERT (tenant_id, operation_id) ON sync_validation_jobs TO billion_runtime;
--- The validator role is provisioned separately with workload identity and receives
--- SELECT/UPDATE on jobs, read-only accounting reference data, and narrowly-scoped
--- INSERT on central draft, audit and immutable decision tables.
+-- Deployment grants API enqueue-only and validator worker privileges to separate roles.
