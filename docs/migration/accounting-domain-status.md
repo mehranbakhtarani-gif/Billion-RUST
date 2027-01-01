@@ -30,8 +30,8 @@ Last updated: 2027-01-01
 | SQLite offline persistence | Initial adapter implemented; CI pending | WAL-backed local revisions, atomic local aggregate + outbox commit, idempotent operation replay, draft persistence, device sequence allocation, pull cursor transaction, and conflict-preserving revision history |
 | Local payload encryption | Implemented; CI pending | AES-256-GCM authenticated payload encryption bound to tenant/device/operation; Argon2id per-device wrapping for tenant workspace DEK; no fallback cipher |
 | Offline authorization verifier | Implemented; CI pending | Ed25519 signed grant verification, exact tenant/actor/device binding, command/permission/data-scope claims and expiry checks |
-| Central device/sync schema | Migration 0002 added; CI pending | Device enrollment registry, append-only operation inbox, immutable result records, tenant RLS and restricted runtime access |
-| Offline / sync production integration | Not complete | Secure OS keystore adapters, key recovery/rotation, enrollment and revocation endpoints, device proof-of-possession, authenticated sync HTTP routes, PostgreSQL sync repository, server-side decrypt + Domain validation, accepted-result pull, retries/backoff, P2P/folder/cloud adapters and full failure-mode tests remain |
+| Central device/sync API | Initial implementation; CI pending | OIDC-protected device enrollment challenge/proof/revocation, Ed25519-signed operation ingress, idempotent PostgreSQL inbox, pending-validation responses and accepted-only cursor pull |
+| Offline / sync production integration | Not complete | Platform keystore/recovery, tenant-key delivery, grant issuance endpoint, server-side decrypt + Domain validation/acceptance worker, accepted-result production, retries/backoff, P2P/folder/cloud adapters, backup/restore and full failure-mode tests remain |
 
 | Invoice, inventory, payroll | Not started | Separate migration slices |
 
