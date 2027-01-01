@@ -151,12 +151,11 @@ mod tests {
             self.journal = journal.clone();
             Ok(())
         }
-        async fn commit(mut self: Box<Self>) -> Result<(), RepositoryError> {
+        async fn commit(self: Box<Self>) -> Result<(), RepositoryError> {
             *self.store.lock().expect("memory store mutex poisoned") = self.journal.clone();
             Ok(())
         }
-        async fn rollback(mut self: Box<Self>) -> Result<(), RepositoryError> {
-            self.finished = true;
+        async fn rollback(self: Box<Self>) -> Result<(), RepositoryError> {
             Ok(())
         }
     }
