@@ -2,11 +2,11 @@
 
 ## Product direction
 
-Billion-RUST is a clean implementation of a multi-user, multi-device company accounting system. Hesab2 is a behavioral reference for discovering accounting rules and existing workflows; it is not a source-code template and does not dictate the new architecture.
+Billion-RUST is a local-first, multi-user, multi-device company accounting system. It must remain usable without internet: each enrolled device keeps a durable local accounting store, runs permitted workflows and locally commits validated journals, then synchronizes with the central service when connectivity returns. Hesab2 is a behavioral reference for discovering accounting rules and workflows; it is not a source-code template and does not dictate the new architecture.
 
-The central server owns the authoritative accounting ledger. Devices may capture and edit offline drafts, but only a successful server-side transaction can mark a journal Posted. The UI remains independently replaceable. Each capability is reviewed against legacy behavior, then implemented in the layer that owns its responsibility. Language and technology are selected based on correctness, operational constraints, maintainability and integration needs.
+Local commit and central acceptance are distinct states. A disconnected device cannot know about remote changes, revocations or exclusive actions performed elsewhere. Conflicts must be preserved and resolved explicitly; accounting history must never be silently overwritten. See [Offline-First Accounting and Synchronization](offline-first-accounting-and-sync.md) and [ADR-0007](../adr/0007-local-first-offline-accounting.md).
 
-See [Infrastructure and Persistence Decision](infrastructure-storage-options.md) for the selected direction and remaining operational decisions. The runtime composition and deployment contract is documented in [Server Runtime](server-runtime.md). The provider-neutral OIDC and tenant authorization proposal is documented in [Authentication and Tenant Authorization](authentication-and-tenant-authorization.md) and ADR-0006; no identity vendor has been selected.
+The central PostgreSQL service remains authoritative for cross-device uniqueness, current permissions, globally exclusive actions and accepted central history. It is not a prerequisite for local data entry, local journal commit or locally computed reports.
 
 ## Dependency direction
 
@@ -21,8 +21,8 @@ Domain
 ```
 
 - Domain has no dependency on Application, Infrastructure, Presentation, a database, a network client, a clock, or a UI framework.
-- Application depends on Domain and owns use cases, commands, queries, application DTOs, authorization decisions and async ports.
-- Infrastructure implements Application-owned ports for PostgreSQL persistence, external integrations, import/export and messaging. Domain and Application do not depend on concrete infrastructure implementations.
+- Application depends on Domain and owns use cases, commands, queries, application DTOs, authorization decisions, local transaction ports and synchronization contracts.
+- Infrastructure implements Application-owned ports for local SQLite persistence, central PostgreSQL persistence, device security, sync transport and external integrations.
 - Presentation depends on Application contracts only. It must not query persistence directly or reproduce accounting calculations.
 - Composition/bootstrap is the only place allowed to wire concrete adapters to application use cases.
 - Tokio, Axum and SQLx belong in API/Infrastructure adapters, not in Domain. Application async traits remain runtime-agnostic.
@@ -31,21 +31,23 @@ Domain
 
 | Crate / directory | Responsibility | Current status |
 |---|---|---|
-| `crates/accounting-domain` | Accounting entities, value objects, invariants, validation and pure calculations | Started |
-| `crates/accounting-application` | Trial-balance, financial-statement and GL party-attribution queries; journal-posting command; async repository, authorization and transaction ports; presentation-neutral DTOs | Initial read and posting slices implemented |
-| `crates/accounting-infrastructure` | PostgreSQL repositories, SQL migrations, file storage and external adapters | PostgreSQL adapter, tenant permission adapter and provider-neutral OIDC JWT/JWKS verifier implemented |
-| `crates/accounting-api` | Axum HTTP adapter, provider-neutral authentication contract, tenant authorization, request validation and serialization | Protected trial-balance read endpoint implemented; runtime dependency is Application only |
-| `crates/accounting-server` | Composition root: wire API, Application, PostgreSQL and identity adapters; runtime configuration, health checks and graceful shutdown | Initial runtime bootstrap implemented; deployment provider configuration, TLS gateway and browser session remain open |
-| `apps/accounting-ui` | Replaceable UI implementation consuming application/API contracts; IndexedDB draft cache/outbox | Not started |
-| `ui-spec/` | Versioned tool-neutral screen, component, field, action and design-token contract | Not started |
+| crates/accounting-domain | Accounting entities, value objects, invariants, validation and pure calculations | Started |
+| crates/accounting-application | Local and central use cases; read/write commands; offline authorization and sync ports; presentation-neutral DTOs | Initial read and central posting slices implemented; local-first contracts pending |
+| crates/accounting-infrastructure | SQLite local store, PostgreSQL server adapter, SQL migrations, device security and sync adapters | PostgreSQL adapter and OIDC verifier implemented; SQLite/sync pending |
+| crates/accounting-api | Axum HTTP adapter, identity boundary, tenant authorization and sync endpoints | Protected trial-balance read endpoint implemented; sync endpoints pending |
+| crates/accounting-server | Composition root for API, Application, PostgreSQL and identity adapters | Initial runtime bootstrap implemented |
+| apps/accounting-ui | Replaceable UI consuming Application/API contracts; offline state and local data access | Not started |
+| ui-spec/ | Versioned tool-neutral screen, component, field, action and design-token contract | Not started |
 
 These are responsibility boundaries, not a requirement to create empty crates prematurely. A crate is added when there is a concrete capability to place in it.
 
 ## Application boundary
 
-Application use cases orchestrate domain services through async ports. The current read-only slice exposes trial-balance, GL-derived financial-statement and control-account party-attribution queries. The party-attribution result is not an independent invoice/payment subledger reconciliation. The financial-statement query currently uses one trial-balance snapshot for both balance sheet and P&L; a distinct pre-closing P&L snapshot remains future work. Application owns stable input/output contracts for API and UI adapters.
+Application use cases must not assume that a network request is available. Local journal creation, editing, validation and commit use a local repository and local transaction boundary. The journal and its immutable outbox operation are persisted atomically. Sync use cases push immutable operations and pull server changes through explicit ports.
 
-The initial `post_draft` command requires an authorization port, begins an explicit transaction, locks and reloads the draft, chart of accounts and fiscal period, runs Domain posting validation, persists the Posted state, then commits. Command errors trigger explicit rollback. The Infrastructure implementation must guarantee database rollback on failures and hold the journal aggregate lock through commit. Posting, reversal, period closing and other irreversible actions require explicit policies and audit records. Actor/timestamp audit persistence and a separate approval workflow are not implemented yet.
+The existing central post_draft command remains a server-side acceptance operation. It must not be misrepresented as the only way a user can commit locally while offline. Local commit and central acceptance have separate states and idempotency boundaries. Server acceptance rechecks current membership, permission and global accounting invariants.
+
+The current read-only slice exposes trial-balance, GL-derived financial-statement and control-account party-attribution queries. The party-attribution result is not an independent invoice/payment subledger reconciliation. The financial-statement query currently uses one trial-balance snapshot for both balance sheet and P&L; a distinct pre-closing P&L snapshot remains future work.
 
 ## Data and accounting integrity
 
@@ -55,19 +57,24 @@ The initial `post_draft` command requires an authorization port, begins an expli
 - Currency and scale are explicit. Cross-currency operations require a separately designed exchange-rate/valuation capability.
 - Date-range inclusivity, Jalali calendar conversion, fiscal-period locks, draft visibility, opening snapshots and closing-voucher policies must be explicit.
 - No silent rounding, balancing repair, account-code heuristic, or display-name-based entity identity.
-- No generic offline merge may mutate a posted journal. Offline drafts sync through idempotent server commands with explicit conflict handling.
-- Tenant scope and permissions are enforced server-side from authenticated identity, never trusted from UI-supplied role or workspace fields. Sensitive writes re-check membership and permission inside the same transaction as the accounting mutation.
+- Local commits are durable and immutable once committed. Every local commit and its sync outbox item are written atomically.
+- No last-write-wins or generic field-level merge may rewrite an accounting journal. Conflicts preserve both histories and require explicit resolution.
+- Centrally accepted journals are immutable; corrections use authorized reversal/correction entries.
+- Technical IDs are globally unique. Human-facing document numbers are provisional offline unless a server-preallocated unique range is used.
+- Local reports expose last successful sync watermark, pending operation count and conflict status.
+- Tenant scope and permissions are enforced server-side from authenticated identity. Offline mutations require a valid device-bound, tenant-scoped and time-bounded authorization grant; server permissions are rechecked during sync.
 
 ## UI replaceability
 
-The UI is an adapter, not the owner of business rules. Its authoritative handoff contract lives in versioned `ui-spec/` files and includes:
+The UI is an adapter, not the owner of business rules. Its authoritative handoff contract lives in versioned ui-spec/ files and includes:
 - shell/navigation and page catalog;
 - component and field catalog;
-- action identifiers and application command/query mapping;
+- action identifiers and Application command/query mapping;
 - loading, empty, validation, error, permission and confirmation states;
 - design tokens, RTL, accessibility, keyboard behavior and reduced motion;
 - Persian labels, Jalali date display, digit conventions and currency formatting;
-- offline draft, pending-sync, conflict and reconnect states.
+- offline/local-commit/pending-sync/server-accepted/conflict/rejected states;
+- data freshness, last sync, pending outbox and local storage/backup status.
 
 A tool such as Google Stitch may generate or redesign the UI from this contract. Generated code may implement Presentation but may not alter Domain or Application behavior.
 
@@ -78,7 +85,7 @@ Every capability must include:
 2. a domain/application boundary decision and technology rationale;
 3. unit tests for invariants and edge cases, with test data isolated from runtime;
 4. application contract tests for use-case behavior;
-5. adapter integration tests when Infrastructure is introduced, including transaction rollback and concurrent posting;
+5. adapter integration tests, including local crash recovery, transaction rollback, sync idempotency and multi-device conflicts;
 6. CI checks for formatting, tests, linting and dependency boundaries.
 
 A UI-only redesign must not require changes to Domain or Application tests.
