@@ -1,0 +1,240 @@
+//! Axum HTTP adapter with a provider-neutral authentication boundary.
+use std::{str::FromStr, sync::Arc};
+use accounting_application::{
+ context::AuthenticatedContext,
+ dto::{AccountGroupDto, MoneyDto, TrialBalanceReportDto},
+ ports::TenantIdentityRepository,
+ queries::{AccountingQueries, ApplicationError, TrialBalanceRequest},
+ AccountingReadRepository,
+};
+use accounting_domain::{date::JalaliDate, money::Currency};
+use async_trait::async_trait;
+use axum::{
+ extract::{Path, Query, State}, http::{header, HeaderMap, StatusCode},
+ response::{IntoResponse, Response}, routing::get, Json, Router,
+};
+use serde::{Deserialize, Serialize};
+
+/// Identity values may only be returned after OIDC signature, issuer, audience,
+/// expiry, not-before and algorithm validation against trusted provider metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedIdentity { issuer: String, subject: String }
+impl VerifiedIdentity {
+ pub fn new(issuer: impl Into<String>, subject: impl Into<String>) -> Result<Self, AuthenticationError> {
+  let issuer=issuer.into().trim().to_owned(); let subject=subject.into().trim().to_owned();
+  if issuer.is_empty() || subject.is_empty() { return Err(AuthenticationError::InvalidCredential); }
+  Ok(Self { issuer, subject })
+ }
+ pub fn issuer(&self)->&str { &self.issuer }
+ pub fn subject(&self)->&str { &self.subject }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthenticationError { InvalidCredential, VerifierUnavailable }
+
+/// Provider adapter contract. Implementations must validate credentials and
+/// must never derive identity from an unverified JWT payload.
+#[async_trait]
+pub trait IdentityAuthenticator: Send + Sync {
+ async fn authenticate_bearer(&self, token: &str)->Result<VerifiedIdentity,AuthenticationError>;
+}
+
+pub struct ApiState<R> {
+ queries: AccountingQueries<R>,
+ authenticator: Arc<dyn IdentityAuthenticator>,
+ tenant_identity: Arc<dyn TenantIdentityRepository>,
+}
+impl<R> ApiState<R> {
+ pub fn new(queries:AccountingQueries<R>,authenticator:Arc<dyn IdentityAuthenticator>,tenant_identity:Arc<dyn TenantIdentityRepository>)->Self {
+  Self { queries, authenticator, tenant_identity }
+ }
+}
+
+/// Public liveness plus tenant-scoped reporting endpoints.
+pub fn router<R>(state:Arc<ApiState<R>>)->Router where R:AccountingReadRepository+'static {
+ Router::new()
+  .route("/health/live",get(liveness))
+  .route("/v1/tenants/:tenant_id/reports/trial-balance",get(trial_balance::<R>))
+  .with_state(state)
+}
+async fn liveness()->Json<serde_json::Value> { Json(serde_json::json!({"status":"live"})) }
+
+#[derive(Debug,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrialBalanceParams {
+ date_from:String, date_to:String, currency:String, scale:Option<u8>,
+ #[serde(default)] include_drafts:bool,
+ #[serde(default)] include_closing_entries:bool,
+}
+async fn trial_balance<R>(
+ State(state):State<Arc<ApiState<R>>>, Path(tenant_id):Path<String>,
+ headers:HeaderMap, Query(params):Query<TrialBalanceParams>,
+)->Result<Json<ApiTrialBalanceResponse>,ApiError> where R:AccountingReadRepository+'static {
+ let token=bearer_token(&headers)?;
+ let identity=state.authenticator.authenticate_bearer(token).await.map_err(|error|match error {
+  AuthenticationError::InvalidCredential=>ApiError::unauthorized(),
+  AuthenticationError::VerifierUnavailable=>ApiError::unavailable(),
+ })?;
+ let context=state.tenant_identity.resolve_active_membership(identity.issuer(),identity.subject(),&tenant_id)
+  .await.map_err(|_|ApiError::internal())?.ok_or_else(ApiError::forbidden)?;
+ if !state.tenant_identity.has_permission(&context,"ledger.trial_balance.read").await.map_err(|_|ApiError::internal())? {
+  return Err(ApiError::forbidden());
+ }
+ if params.include_drafts && !state.tenant_identity.has_permission(&context,"journal.read_drafts").await.map_err(|_|ApiError::internal())? {
+  return Err(ApiError::forbidden());
+ }
+ if params.include_closing_entries && !state.tenant_identity.has_permission(&context,"ledger.closing.read").await.map_err(|_|ApiError::internal())? {
+  return Err(ApiError::forbidden());
+ }
+ let date_from=JalaliDate::parse(&params.date_from).map_err(|_|ApiError::bad_request("invalid_date"))?;
+ let date_to=JalaliDate::parse(&params.date_to).map_err(|_|ApiError::bad_request("invalid_date"))?;
+ let currency=Currency::from_str(&params.currency).map_err(|_|ApiError::bad_request("invalid_currency"))?;
+ let scale=params.scale.unwrap_or_else(||currency.default_scale());
+ let mut request=TrialBalanceRequest::new(date_from,date_to,currency,scale);
+ request.include_drafts=params.include_drafts;
+ request.include_closing_entries=params.include_closing_entries;
+ let report=state.queries.trial_balance(&context,request).await.map_err(ApiError::from)?;
+ Ok(Json(report.into()))
+}
+fn bearer_token(headers:&HeaderMap)->Result<&str,ApiError> {
+ let value=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).ok_or_else(ApiError::unauthorized)?;
+ let (scheme,token)=value.split_once(' ').ok_or_else(ApiError::unauthorized)?;
+ if !scheme.eq_ignore_ascii_case("bearer") || token.is_empty() || token.trim()!=token || token.contains(char::is_whitespace) {
+  return Err(ApiError::unauthorized());
+ }
+ Ok(token)
+}
+
+#[derive(Debug)]
+struct ApiError { status:StatusCode, code:&'static str }
+impl ApiError {
+ fn unauthorized()->Self { Self{status:StatusCode::UNAUTHORIZED,code:"unauthorized"} }
+ fn forbidden()->Self { Self{status:StatusCode::FORBIDDEN,code:"forbidden"} }
+ fn unavailable()->Self { Self{status:StatusCode::SERVICE_UNAVAILABLE,code:"authentication_unavailable"} }
+ fn internal()->Self { Self{status:StatusCode::INTERNAL_SERVER_ERROR,code:"internal_error"} }
+ fn bad_request(code:&'static str)->Self { Self{status:StatusCode::BAD_REQUEST,code} }
+}
+impl From<ApplicationError> for ApiError {
+ fn from(error:ApplicationError)->Self {
+  match error {
+   ApplicationError::InvalidRequest(_)|ApplicationError::InvalidCommand{..}=>Self::bad_request("invalid_request"),
+   ApplicationError::Authorization(_)=>Self::forbidden(),
+   ApplicationError::JournalNotFound{..}=>Self{status:StatusCode::NOT_FOUND,code:"not_found"},
+   ApplicationError::JournalAlreadyPosted{..}|ApplicationError::IdempotencyKeyConflict|ApplicationError::IdempotencyInProgress=>
+    Self{status:StatusCode::CONFLICT,code:"conflict"},
+   ApplicationError::PostingValidation(_)=>Self{status:StatusCode::UNPROCESSABLE_ENTITY,code:"validation_failed"},
+   ApplicationError::Repository(_)|ApplicationError::Domain(_)|ApplicationError::FinancialStatements(_)|ApplicationError::PartyAttribution(_)=>Self::internal(),
+  }
+ }
+}
+#[derive(Serialize)]
+struct ErrorEnvelope { error:ErrorDetail }
+#[derive(Serialize)]
+struct ErrorDetail { code:&'static str }
+impl IntoResponse for ApiError {
+ fn into_response(self)->Response {
+  let mut response=(self.status,Json(ErrorEnvelope{error:ErrorDetail{code:self.code}})).into_response();
+  if self.status==StatusCode::UNAUTHORIZED {
+   response.headers_mut().insert(header::WWW_AUTHENTICATE,"Bearer".parse().expect("static WWW-Authenticate header is valid"));
+  }
+  response
+ }
+}
+
+/// Integer minor units are decimal strings to avoid JavaScript IEEE-754 precision loss.
+#[derive(Debug,Serialize)]
+pub struct ApiMoney { pub minor_units:String, pub currency:String, pub scale:u8 }
+impl From<MoneyDto> for ApiMoney {
+ fn from(v:MoneyDto)->Self { Self{minor_units:v.minor_units.to_string(),currency:v.currency,scale:v.scale} }
+}
+#[derive(Debug,Serialize)]
+pub struct ApiTrialBalanceRow {
+ pub account_code:String, pub account_title:String, pub account_group:&'static str,
+ pub opening_debit:ApiMoney, pub opening_credit:ApiMoney,
+ pub turnover_debit:ApiMoney, pub turnover_credit:ApiMoney,
+ pub closing_debit:ApiMoney, pub closing_credit:ApiMoney,
+}
+impl From<accounting_application::dto::TrialBalanceRowDto> for ApiTrialBalanceRow {
+ fn from(v:accounting_application::dto::TrialBalanceRowDto)->Self {
+  let account_group=match v.account_group {
+   AccountGroupDto::Asset=>"asset",AccountGroupDto::Liability=>"liability",AccountGroupDto::Equity=>"equity",
+   AccountGroupDto::Revenue=>"revenue",AccountGroupDto::Expense=>"expense",
+  };
+  Self {account_code:v.account_code,account_title:v.account_title,account_group,
+   opening_debit:v.opening_debit.into(),opening_credit:v.opening_credit.into(),
+   turnover_debit:v.turnover_debit.into(),turnover_credit:v.turnover_credit.into(),
+   closing_debit:v.closing_debit.into(),closing_credit:v.closing_credit.into()}
+ }
+}
+#[derive(Debug,Serialize)]
+pub struct ApiTrialBalanceResponse {
+ pub date_from:String,pub date_to:String,pub currency:String,pub scale:u8,
+ pub rows:Vec<ApiTrialBalanceRow>,
+ pub total_opening_debit:ApiMoney,pub total_opening_credit:ApiMoney,
+ pub total_turnover_debit:ApiMoney,pub total_turnover_credit:ApiMoney,
+ pub total_closing_debit:ApiMoney,pub total_closing_credit:ApiMoney,
+}
+impl From<TrialBalanceReportDto> for ApiTrialBalanceResponse {
+ fn from(v:TrialBalanceReportDto)->Self {
+  Self {date_from:v.date_from,date_to:v.date_to,currency:v.currency,scale:v.scale,
+   rows:v.rows.into_iter().map(Into::into).collect(),
+   total_opening_debit:v.total_opening_debit.into(),total_opening_credit:v.total_opening_credit.into(),
+   total_turnover_debit:v.total_turnover_debit.into(),total_turnover_credit:v.total_turnover_credit.into(),
+   total_closing_debit:v.total_closing_debit.into(),total_closing_credit:v.total_closing_credit.into()}
+ }
+}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ use accounting_application::{ports::{LedgerRecord,RepositoryError},AccountingReadRepository};
+ use accounting_domain::{account::ChartOfAccounts,date::JalaliDate};
+ use axum::{body::Body,http::Request};
+ use tower::ServiceExt;
+
+ struct EmptyRepository;
+ #[async_trait]
+ impl AccountingReadRepository for EmptyRepository {
+  async fn load_chart_of_accounts(&self,_:&AuthenticatedContext)->Result<ChartOfAccounts,RepositoryError> {
+   ChartOfAccounts::new(Vec::new()).map_err(|e|RepositoryError::new("chart",e))
+  }
+  async fn load_ledger_records(&self,_:&AuthenticatedContext,_:JalaliDate,_:bool)->Result<Vec<LedgerRecord>,RepositoryError> { Ok(Vec::new()) }
+ }
+ struct RejectingAuthenticator;
+ #[async_trait]
+ impl IdentityAuthenticator for RejectingAuthenticator {
+  async fn authenticate_bearer(&self,_:&str)->Result<VerifiedIdentity,AuthenticationError> { Err(AuthenticationError::InvalidCredential) }
+ }
+ struct EmptyTenantIdentity;
+ #[async_trait]
+ impl TenantIdentityRepository for EmptyTenantIdentity {
+  async fn resolve_active_membership(&self,_:&str,_:&str,_:&str)->Result<Option<AuthenticatedContext>,RepositoryError> { Ok(None) }
+  async fn has_permission(&self,_:&AuthenticatedContext,_:&str)->Result<bool,RepositoryError> { Ok(false) }
+ }
+ fn test_router()->Router {
+  router(Arc::new(ApiState::new(AccountingQueries::new(EmptyRepository),Arc::new(RejectingAuthenticator),Arc::new(EmptyTenantIdentity))))
+ }
+ #[tokio::test]
+ async fn liveness_is_public() {
+  let response=test_router().oneshot(Request::builder().uri("/health/live").body(Body::empty()).unwrap()).await.unwrap();
+  assert_eq!(response.status(),StatusCode::OK);
+ }
+ #[tokio::test]
+ async fn trial_balance_requires_bearer_authentication() {
+  let response=test_router().oneshot(Request::builder()
+   .uri("/v1/tenants/00000000-0000-0000-0000-000000000001/reports/trial-balance?date_from=1404%2F01%2F01&date_to=1404%2F12%2F29&currency=IRR")
+   .body(Body::empty()).unwrap()).await.unwrap();
+  assert_eq!(response.status(),StatusCode::UNAUTHORIZED);
+  assert_eq!(response.headers().get(header::WWW_AUTHENTICATE).unwrap(),"Bearer");
+ }
+ #[test]
+ fn api_money_serializes_i128_as_decimal_string() {
+  let value=ApiMoney{minor_units:i128::MAX.to_string(),currency:"IRR".into(),scale:0};
+  let json=serde_json::to_string(&value).unwrap();
+  assert!(json.contains(&format!("\"minor_units\":\"{}\"",i128::MAX)));
+ }
+ #[test]
+ fn verified_identity_rejects_empty_issuer_or_subject() {
+  assert_eq!(VerifiedIdentity::new("","subject"),Err(AuthenticationError::InvalidCredential));
+  assert_eq!(VerifiedIdentity::new("issuer"," "),Err(AuthenticationError::InvalidCredential));
+ }
+}
