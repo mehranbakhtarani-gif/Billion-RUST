@@ -79,8 +79,17 @@ pub struct SyncPushResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PulledRecord {
+    pub aggregate_type: String,
+    pub aggregate_id: String,
+    pub revision: u64,
+    pub payload_hash: [u8; 32],
+    pub encrypted_payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SyncPullPage {
-    pub records: Vec<Vec<u8>>,
+    pub records: Vec<PulledRecord>,
     pub next_cursor: Option<String>,
     pub has_more: bool,
 }
