@@ -359,3 +359,21 @@
 این commit فقط مرز typed ارتباطی را فراهم می‌کند؛ Worker اجرایی و اتصال KDF هنوز پیاده‌سازی نشده‌اند. چون رفتار صفحه یا گردش‌کار کاربر تغییر نکرده، `ui-spec/PRESENTATION.md` تغییر نکرده است.
 
 **اعتبارسنجی وضعیت مخزن در این بازبینی:** روی HEAD قبلی `5f55210d558b820fa455f5555f0d64a43b34d809`، Rust PR و PWA PR CI با موفقیت تکمیل شدند؛ Rust Push CI نیز هنگام بررسی هنوز در حال اجرا بود. `Cargo.lock` در ریشه مخزن وجود ندارد. PR #1 همچنان باز و Draft است؛ `main` دست‌نخورده باقی مانده است.
+
+
+## 18. اجرای KDF در Web Worker و واردسازی KEK به WebCrypto — 2027-01-01
+
+- [x] افزودن Worker entry point برای بارگذاری glue تولیدشدهٔ wasm-bindgen و اجرای Argon2id خارج از main thread.
+- [x] انتقال passphrase و salt به‌صورت ArrayBuffer قابل انتقال؛ Worker کپی‌های دریافتی و خروجی موقت را best-effort پاک می‌کند.
+- [x] واردسازی خروجی Argon2id در WebCrypto به‌صورت AES-GCM CryptoKey غیرقابل استخراج.
+- [x] بازگرداندن CryptoKey به‌جای خروجی خام KDF به main thread.
+- [x] افزودن factory مبتنی بر module Worker و bundling با Vite.
+- [x] افزودن build مرحله WASM به PWA CI قبل از type-check، تست و bundling.
+- [ ] افزودن browser integration tests واقعی برای Worker، wasm-bindgen و CryptoKey structured cloning.
+- [ ] تست parity native/WASM در CI با همان known-answer.
+- [ ] benchmark زمان و حافظه روی دستگاه‌های موبایل و مرورگرهای هدف.
+- [ ] پیاده‌سازی DEK generation/wrapping و envelope versioned با AAD.
+- [ ] تکمیل lock/unlock، recovery، rotation، multi-tab و nonce lifecycle.
+- [ ] بازبینی امنیتی مستقل؛ ADR چرخه عمر کلید همچنان Proposed است.
+
+این مرحله فقط KDF و import کلید KEK را در Worker پیاده‌سازی می‌کند؛ کلید DEK هنوز ساخته و wrap نمی‌شود. بنابراین قابلیت unlock یا key vault کامل محسوب نمی‌شود. قرارداد UI تغییری نکرده و `ui-spec/PRESENTATION.md` بدون تغییر باقی می‌ماند.
