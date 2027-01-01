@@ -21,7 +21,7 @@ pub use queries::{AccountingQueries, ApplicationError, TrialBalanceRequest, Tria
 pub use financial_queries::FinancialStatementsRequest;
 pub use party_queries::PartyAttributionRequest;
 pub use commands::JournalCommands;
-pub use offline::{CentralSyncTransport, LocalAccountingStore, LocalCommitState, LocalOperationEnvelope, LocalOutboxItem, LocalStoreError, SyncDisposition, SyncPullPage, SyncPushResult, SyncRunSummary, SynchronizationService};
+pub use offline::{CentralSyncTransport, LocalAccountingStore, LocalCommitState, LocalOperationEnvelope, LocalOutboxItem, LocalStoreError, SyncDisposition, SyncIngressRepository, SyncPullPage, SyncPushResult, SyncRunSummary, SynchronizationService};
 pub use offline_authorization::{
     OfflineAuthorizationError, OfflineAuthorizationGrant, OfflineAuthorizationVerifier,
     OfflineGrantBinding, TrustedOfflineTime, VerifiedOfflineAuthorization,
