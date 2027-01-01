@@ -25,9 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - run: cargo fmt --all
       - run: cargo test --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check browser WASM KDF target
+        run: cargo check -p accounting-kdf --target wasm32-unknown-unknown
       - name: Validate PostgreSQL migration
         run: |
           sudo apt-get update
