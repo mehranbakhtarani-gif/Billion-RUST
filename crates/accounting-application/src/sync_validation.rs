@@ -77,10 +77,12 @@ pub trait SyncValidationRepository: Send + Sync {
     async fn load_authoritative_context(
         &self,
         operation: &PendingSyncOperation,
+        fiscal_year: u16,
     ) -> Result<SyncValidationContext, RepositoryError>;
 
     async fn finalize_operation(
         &self,
+        worker_id: &str,
         operation: &PendingSyncOperation,
         decision: SyncTerminalDecision,
     ) -> Result<SyncTerminalDecision, RepositoryError>;
@@ -138,7 +140,7 @@ where
             }
             match self.validate_one(&operation).await {
                 Ok(decision) => {
-                    let final_decision = self.repository.finalize_operation(&operation, decision).await?;
+                    let final_decision = self.repository.finalize_operation(worker_id, &operation, decision).await?;
                     match final_decision {
                         SyncTerminalDecision::AcceptedJournalDraft(_) => summary.accepted += 1,
                         SyncTerminalDecision::Conflict { .. } => summary.conflicts += 1,
@@ -151,6 +153,7 @@ where
                 }
                 Err(ValidationAttemptError::Rejected(code)) => {
                     let final_decision = self.repository.finalize_operation(
+                        worker_id,
                         &operation,
                         SyncTerminalDecision::Rejected { code },
                     ).await?;
@@ -204,8 +207,14 @@ where
         }
         let journal = snapshot.into_domain()
             .map_err(|code| ValidationAttemptError::Rejected(code.into()))?;
-        let authoritative = self.repository.load_authoritative_context(operation).await
-            .map_err(|_| ValidationAttemptError::Retryable)?;
+        let authoritative = self.repository.load_authoritative_context(operation, journal.date.year).await
+            .map_err(|error| {
+                if error.code == "forbidden" || error.code == "device_revoked" {
+                    ValidationAttemptError::Rejected("sync_authorization_revoked".into())
+                } else {
+                    ValidationAttemptError::Retryable
+                }
+            })?;
         for line in &journal.lines {
             if let Some(party_id) = &line.party_id {
                 if !authoritative.known_party_ids.contains(party_id) {
@@ -347,7 +356,7 @@ mod tests {
                 aggregate_revision: 1, schema_version: 1, encrypted_payload: vec![1],
             }])
         }
-        async fn load_authoritative_context(&self, _: &PendingSyncOperation) -> Result<SyncValidationContext, RepositoryError> {
+        async fn load_authoritative_context(&self, _: &PendingSyncOperation, _: u16) -> Result<SyncValidationContext, RepositoryError> {
             let chart = ChartOfAccounts::new(vec![
                 Account { code:"1".into(), title:"Assets".into(), level:AccountLevel::Group, parent_code:None, group:AccountGroup::Asset, normal_side:AccountNormalSide::Debit, requires_party:false, active:true },
                 Account { code:"11".into(), title:"Bank".into(), level:AccountLevel::General, parent_code:Some("1".into()), group:AccountGroup::Asset, normal_side:AccountNormalSide::Debit, requires_party:false, active:true },
@@ -359,7 +368,7 @@ mod tests {
                 known_party_ids: BTreeSet::new(),
             })
         }
-        async fn finalize_operation(&self, _: &PendingSyncOperation, decision: SyncTerminalDecision) -> Result<SyncTerminalDecision, RepositoryError> {
+        async fn finalize_operation(&self, _: &str, _: &PendingSyncOperation, decision: SyncTerminalDecision) -> Result<SyncTerminalDecision, RepositoryError> {
             *self.decision.lock().unwrap() = Some(decision.clone());
             Ok(decision)
         }
