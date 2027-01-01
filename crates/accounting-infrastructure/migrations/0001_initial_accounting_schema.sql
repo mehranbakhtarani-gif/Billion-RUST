@@ -158,16 +158,16 @@ CREATE TABLE document_sequences (
 CREATE TABLE command_idempotency (
     tenant_id UUID NOT NULL REFERENCES tenants(id),
     actor_user_id UUID NOT NULL REFERENCES app_users(id),
-    operation_key TEXT NOT NULL,
-    idempotency_key TEXT NOT NULL,
-    request_hash BYTEA NOT NULL,
+    operation_key TEXT NOT NULL CHECK (length(btrim(operation_key)) BETWEEN 1 AND 128),
+    idempotency_key TEXT NOT NULL CHECK (length(btrim(idempotency_key)) BETWEEN 1 AND 128),
+    request_hash BYTEA NOT NULL CHECK (octet_length(request_hash) = 32),
     response_status INTEGER,
     response_body JSONB,
     completed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, actor_user_id, operation_key, idempotency_key),
-    CHECK ((completed_at IS NULL AND response_status IS NULL) OR
-           (completed_at IS NOT NULL AND response_status IS NOT NULL))
+    CHECK ((completed_at IS NULL AND response_status IS NULL AND response_body IS NULL) OR
+           (completed_at IS NOT NULL AND response_status IS NOT NULL AND response_body IS NOT NULL))
 );
 
 -- Append-only audit records. Enforce append-only with database grants for the
