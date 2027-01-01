@@ -63,6 +63,18 @@ describe("KdfWorkerClient", () => {
     await expect(closing).rejects.toThrow("KDF worker client closed");
   });
 
+  it("rejects key objects with missing or malformed usages", async () => {
+    const worker = new FakeWorker();
+    const client = new KdfWorkerClient(worker as unknown as Worker);
+    const pending = client.deriveKey(new Uint8Array([1]), new Uint8Array(16));
+    worker.respond({ id: 1, ok: true, key: {
+      type: "secret", extractable: false,
+      algorithm: { name: "AES-GCM", length: 256 }, usages: undefined
+    } });
+    await expect(pending).rejects.toThrow("Malformed KDF worker response");
+    client.close();
+  });
+
   it("rejects malformed or extractable key responses", async () => {
     const worker = new FakeWorker();
     const client = new KdfWorkerClient(worker as unknown as Worker);
